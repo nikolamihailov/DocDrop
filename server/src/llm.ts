@@ -2,6 +2,7 @@
 // We use plain fetch (no SDK) so you can see exactly what goes over the wire.
 // Every provider in .env.example accepts this same "OpenAI-compatible" request shape,
 // so a provider is just three settings: base URL, API key and model name.
+import { AppError } from './errors.js';
 
 export type Role = 'system' | 'user' | 'assistant';
 
@@ -157,7 +158,11 @@ async function postWithRetry(
       if (wait > MAX_WAIT_MS) {
         const minutes = Math.ceil(wait / 60_000);
         console.log(`[llm:${provider.name}] ${res.status}, provider asks to wait ~${minutes} min: giving up`);
-        throw new Error(`${model}: free-tier limit reached for now (available again in ~${minutes} min).`);
+        throw new AppError(
+          `${model}: free-tier limit reached for now (available again in ~${minutes} min).`,
+          'limitReached',
+          { model, minutes },
+        );
       }
       console.log(`[llm:${provider.name}] ${model} ${res.status}, retrying in ${wait}ms (attempt ${attempt + 1}/${maxRetries})`);
       onRateLimit?.(wait);
@@ -165,9 +170,13 @@ async function postWithRetry(
       continue;
     }
 
-    if (res.status === 429) throw new Error(`${model}: free-tier rate limit reached. Wait a minute and try again.`);
-    if (res.status === 503) throw new Error(`${model} is overloaded right now. Please try again in a moment.`);
-    throw new Error(`Request to ${model} failed (${res.status}): ${text}`);
+    if (res.status === 429) {
+      throw new AppError(`${model}: free-tier rate limit reached. Wait a minute and try again.`, 'rateLimited', { model });
+    }
+    if (res.status === 503) {
+      throw new AppError(`${model} is overloaded right now. Please try again in a moment.`, 'overloaded', { model });
+    }
+    throw new AppError(`Request to ${model} failed (${res.status}): ${text}`, 'requestFailed', { model, status: res.status });
   }
 }
 
@@ -196,7 +205,11 @@ export async function chat(
   // meaning a reasoning model used its whole output budget thinking. Throwing lets the
   // caller fall back to another model instead of showing a blank summary.
   if (!text) {
-    throw new Error(`${model} returned an empty answer (finish_reason: ${choice?.finish_reason ?? 'unknown'}). Please try again.`);
+    throw new AppError(
+      `${model} returned an empty answer (finish_reason: ${choice?.finish_reason ?? 'unknown'}). Please try again.`,
+      'emptyAnswer',
+      { model },
+    );
   }
   return text;
 }
@@ -251,7 +264,7 @@ export async function chatStream(
     }
   }
 
-  if (!full.trim()) throw new Error(`${model} returned an empty answer. Please try again.`);
+  if (!full.trim()) throw new AppError(`${model} returned an empty answer. Please try again.`, 'emptyAnswer', { model });
   return full;
 }
 

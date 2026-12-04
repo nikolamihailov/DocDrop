@@ -3,11 +3,9 @@
 import path from 'node:path';
 import mammoth from 'mammoth';
 import { extractText, getDocumentProxy } from 'unpdf';
+import { UserError } from './errors.js';
 
 export const SUPPORTED_EXTENSIONS = ['.pdf', '.docx', '.txt', '.md'];
-
-// Errors caused by the user's input (returned as HTTP 400 instead of 500).
-export class UserError extends Error {}
 
 // The uploaded file: its original name (for the extension) and its bytes.
 export interface UploadedFile {
@@ -20,7 +18,8 @@ export async function extractTextFromFile(file: UploadedFile): Promise<string> {
   let text: string;
 
   if (!SUPPORTED_EXTENSIONS.includes(ext)) {
-    throw new UserError(`Unsupported file type "${ext}". Supported: ${SUPPORTED_EXTENSIONS.join(', ')}`);
+    const supported = SUPPORTED_EXTENSIONS.join(', ');
+    throw new UserError(`Unsupported file type "${ext}". Supported: ${supported}`, 'unsupportedFile', { ext, supported });
   }
 
   try {
@@ -35,7 +34,8 @@ export async function extractTextFromFile(file: UploadedFile): Promise<string> {
   } catch (err) {
     // A broken or password-protected file is the user's input, not a server bug.
     console.warn('[extract] could not parse file:', err);
-    throw new UserError(`Could not read this ${ext.slice(1).toUpperCase()} file. It may be damaged or password-protected.`);
+    const type = ext.slice(1).toUpperCase();
+    throw new UserError(`Could not read this ${type} file. It may be damaged or password-protected.`, 'unreadableFile', { type });
   }
 
   // Collapse noisy whitespace that PDF/DOCX parsers often produce.
@@ -43,7 +43,7 @@ export async function extractTextFromFile(file: UploadedFile): Promise<string> {
 
   if (!text) {
     // Scanned PDFs are pictures of text; reading them would need OCR.
-    throw new UserError('No text found in the document (is it a scanned PDF?)');
+    throw new UserError('No text found in the document (is it a scanned PDF?)', 'noText');
   }
   return text;
 }

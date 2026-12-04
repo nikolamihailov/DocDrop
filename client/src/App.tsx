@@ -5,8 +5,9 @@ import SummaryCard, { SummarySkeleton } from './components/SummaryCard';
 import ProgressCard, { shortModel } from './components/ProgressCard';
 import ChatPanel from './components/ChatPanel';
 import { getHealth, summarizeFile } from './api';
+import { CodedError, errorText, useLang } from './i18n';
 import { loadIndex, type LoadedIndex } from './rag';
-import type { ProgressStage, SummarizeResponse } from './types';
+import { LANGS, type ProgressStage, type SummarizeResponse } from './types';
 
 // A "discriminated union": `status` tells TypeScript which other fields exist.
 // e.g. `result` is only accessible when status === 'success'.
@@ -15,32 +16,31 @@ type RequestState =
   | { status: 'loading'; progress: ProgressStage | null }
   // `index`: the document's passages + vectors, unpacked for searching (null = no Q&A)
   | { status: 'success'; result: SummarizeResponse; index: LoadedIndex | null }
-  | { status: 'error'; message: string };
+  // The error itself, not its text: it's turned into text when shown, in the current language.
+  | { status: 'error'; error: unknown };
 
-// null = still checking, string = connected (model name), false = offline
-type Backend = string | false | null;
+// null = still checking, string[] = connected (model names), false = offline
+type Backend = string[] | false | null;
 
 export default function App() {
+  const { lang, t } = useLang();
   const [file, setFile] = useState<File | null>(null);
   const [state, setState] = useState<RequestState>({ status: 'idle' });
   const [backend, setBackend] = useState<Backend>(null);
 
   useEffect(() => {
     getHealth()
-      .then((h) => {
-        const models = [h.model, h.largeModel].filter((m): m is string => !!m).map(shortModel);
-        setBackend(models.length ? models.join(' + ') : 'no model set');
-      })
+      .then((h) => setBackend([h.model, h.largeModel].filter((m): m is string => !!m).map(shortModel)))
       .catch(() => setBackend(false));
   }, []);
 
   function handleFileChange(next: File | null) {
     if (next && !ACCEPTED_EXTENSIONS.some((ext) => next.name.toLowerCase().endsWith(ext))) {
-      setState({ status: 'error', message: `Unsupported file. Please choose: ${ACCEPTED_EXTENSIONS.join(', ')}` });
+      setState({ status: 'error', error: new CodedError('unsupportedFile', { supported: ACCEPTED_EXTENSIONS.join(', ') }) });
       return;
     }
     if (next && next.size > MAX_FILE_BYTES) {
-      setState({ status: 'error', message: 'File is too large. The maximum size is 3 MB.' });
+      setState({ status: 'error', error: new CodedError('fileTooLarge') });
       return;
     }
     setFile(next);
@@ -51,7 +51,7 @@ export default function App() {
     if (!file) return;
     setState({ status: 'loading', progress: null });
     try {
-      const result = await summarizeFile(file, (progress) => setState({ status: 'loading', progress }));
+      const result = await summarizeFile(file, lang, (progress) => setState({ status: 'loading', progress }));
       const index = result.index ? loadIndex(result.index) : null;
       setState({ status: 'success', result, index });
 
@@ -64,7 +64,7 @@ export default function App() {
         );
       }
     } catch (err) {
-      setState({ status: 'error', message: err instanceof Error ? err.message : String(err) });
+      setState({ status: 'error', error: err });
     }
   }
 
@@ -91,22 +91,23 @@ export default function App() {
             </div>
             <span className="text-lg font-semibold tracking-tight">DocDrop</span>
           </div>
-          <BackendBadge backend={backend} />
+          <LanguageToggle />
         </nav>
 
         {/* The big title only while there's nothing to show yet: afterwards it's just scrolling. */}
         {state.status !== 'success' ? (
           <header className="mt-16 mb-10 text-center">
             <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-              Understand any document{' '}
+              {t('header.heroTitle')}{' '}
               <span className="bg-gradient-to-r from-brand-500 to-orange-500 bg-clip-text text-transparent">
-                in seconds
+                {t('header.heroHighlight')}
               </span>
             </h1>
-            <p className="mx-auto mt-4 max-w-md text-zinc-600 dark:text-zinc-400">
-              Upload a PDF, Word document or text file to get a structured summary, then ask questions and get answers
-              with sources from the document.
-            </p>
+            {/* Which models are behind it (after upload, the summary card shows the one used). */}
+            <div className="mt-5 flex justify-center">
+              <BackendBadge backend={backend} />
+            </div>
+            <p className="mx-auto mt-5 max-w-md text-zinc-600 dark:text-zinc-400">{t('header.heroText')}</p>
           </header>
         ) : (
           <div className="mt-8" />
@@ -129,13 +130,13 @@ export default function App() {
               >
                 {/* No spinner here: while loading, the progress card below shows what's happening. */}
                 <Sparkles className="size-5" />
-                {loading ? 'Summarizing…' : 'Summarize'}
+                {loading ? t('upload.summarizing') : t('upload.summarize')}
               </button>
 
               {state.status === 'error' && (
                 <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
                   <CircleAlert className="mt-0.5 size-5 shrink-0" />
-                  <p>{state.message}</p>
+                  <p>{errorText(t, state.error)}</p>
                 </div>
               )}
             </div>
@@ -166,13 +167,43 @@ export default function App() {
   );
 }
 
+/** EN | BG switch. Changes the UI right away; summaries and answers follow from the next request. */
+function LanguageToggle() {
+  const { lang, setLang, t } = useLang();
+  return (
+    <div
+      role="group"
+      aria-label={t('language.label')}
+      className="flex shrink-0 gap-0.5 rounded-full border border-zinc-200 bg-white/70 p-1 text-sm font-semibold backdrop-blur dark:border-white/10 dark:bg-white/5"
+    >
+      {LANGS.map((l) => (
+        <button
+          key={l}
+          type="button"
+          onClick={() => setLang(l)}
+          aria-pressed={l === lang}
+          title={t(`language.${l}`)}
+          className={`min-w-11 rounded-full px-3.5 py-1.5 uppercase transition ${
+            l === lang
+              ? 'bg-brand-600 text-white'
+              : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-white'
+          }`}
+        >
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function BackendBadge({ backend }: { backend: Backend }) {
+  const { t } = useLang();
   const [dot, label] =
     backend === null
-      ? ['bg-zinc-400', 'Connecting…']
+      ? ['bg-zinc-400', t('header.connecting')]
       : backend === false
-        ? ['bg-red-500', 'Backend offline']
-        : ['bg-emerald-500', backend];
+        ? ['bg-red-500', t('header.backendOffline')]
+        : ['bg-emerald-500', backend.length ? backend.join(' + ') : t('header.noModel')];
 
   return (
     <span className="flex min-w-0 items-center gap-2 rounded-full border border-zinc-200 bg-white/70 px-3 py-1 text-xs font-medium text-zinc-600 backdrop-blur dark:border-white/10 dark:bg-white/5 dark:text-zinc-300">

@@ -9,12 +9,24 @@
 //   any length, but costs one call per chunk, which is slow on free-tier rate limits.
 import { chat, defaultProvider, getProvider, type ChatMessage, type LlmProvider } from './llm.js';
 import { chunkText } from './chunk.js';
-import type { ProgressStage } from './types.js';
+import { LANGUAGE_NAMES } from './languages.js';
+import type { Lang, ProgressStage } from './types.js';
 
-const SYSTEM_PROMPT =
-  'You are an assistant that summarizes documents. ' +
-  'Be accurate and only use information present in the provided text. ' +
-  'Write in the same language as the document.';
+// The summary is written in the user's language (chosen in the UI), whatever language
+// the document is in. Models translate while summarizing without losing much quality.
+function systemPrompt(lang: Lang): string {
+  return (
+    'You are an assistant that summarizes documents. ' +
+    'Be accurate and only use information present in the provided text. ' +
+    `Always write in ${LANGUAGE_NAMES[lang]}, even if the document is in another language.`
+  );
+}
+
+// The section headings, in each language. Given literally, so every summary looks the same.
+export const HEADINGS: Record<Lang, { overview: string; keyPoints: string; actionItems: string }> = {
+  en: { overview: 'Overview', keyPoints: 'Key points', actionItems: 'Action items' },
+  bg: { overview: 'Общ преглед', keyPoints: 'Основни моменти', actionItems: 'Задачи' },
+};
 
 // --- How long should the summary be? -------------------------------------------
 // It scales with the document, but sub-linearly: 6 × √(document words), clamped.
@@ -39,12 +51,13 @@ export function targetSummaryWords(documentWords: number): number {
 // --- What should it look like? ---------------------------------------------------
 // Models follow concrete numbers ("about 90 words", "up to 3 bullets") much better
 // than vague ones ("be brief"). Each section has its own job, so nothing is repeated.
-function finalInstructions(target: number): string {
+function finalInstructions(target: number, lang: Lang): string {
+  const h = HEADINGS[lang];
   const range = `between ${Math.round(target * 0.9)} and ${Math.round(target * 1.1)} words`;
 
   // Very short documents: a heading structure would be longer than the content.
   if (target < 70) {
-    return `Write a summary as a single paragraph of ${range}. No headings, no bullet points.`;
+    return `Write a summary in ${LANGUAGE_NAMES[lang]} as a single paragraph of ${range}. No headings, no bullet points.`;
   }
 
   const overviewSentences = target < 200 ? '2–3' : '3–5';
@@ -60,16 +73,17 @@ function finalInstructions(target: number): string {
 
 Use this structure:
 
-## Overview
+## ${h.overview}
 ${overviewSentences} sentences: what the document is, its purpose, and its main conclusion or outcome.
 
-## Key points
+## ${h.keyPoints}
 ${keyPoints} Each bullet is one distinct idea, finding, example, decision or condition, with its important specifics (names, dates, numbers, definitions) written inline. Put the single most important phrase of each bullet in **bold**.
 
-## Action items
+## ${h.actionItems}
 ONLY if the document asks the reader to do something or sets deadlines: list those actions with their dates. If it doesn't, leave this section out completely.
 
 Rules:
+- Write the whole summary in ${LANGUAGE_NAMES[lang]}, using exactly these headings.
 - Cover the whole document, from beginning to end, in proportion to how much space each part takes in it.
 - Every fact appears exactly once in the whole summary. Bullets must not repeat the Overview, and Action items must not repeat Key points.
 - No introduction or closing remarks, just the summary.`;
@@ -86,14 +100,19 @@ export interface SummaryResult {
 
 type OnProgress = (progress: ProgressStage) => void;
 
-export async function summarizeDocument(text: string, onProgress: OnProgress = () => {}): Promise<SummaryResult> {
+export async function summarizeDocument(
+  text: string,
+  lang: Lang,
+  onProgress: OnProgress = () => {},
+): Promise<SummaryResult> {
   const primary = defaultProvider();
   const chunkSize = Number(process.env.CHUNK_SIZE) || 12000;
   const large = getProvider('large');
 
   // The budget comes from the WHOLE document, also when it's summarized in chunks.
   const targetWords = targetSummaryWords(countWords(text));
-  const instructions = finalInstructions(targetWords);
+  const instructions = finalInstructions(targetWords, lang);
+  const system = systemPrompt(lang);
   console.log(`[summarize] ${countWords(text)} words -> target ~${targetWords} words`);
 
   // Each model with its own request size and patience. Few retries for Gemini: when it's
@@ -116,6 +135,7 @@ export async function summarizeDocument(text: string, onProgress: OnProgress = (
         attempt.provider,
         text,
         attempt.chunkSize,
+        system,
         instructions,
         targetWords,
         onProgress,
@@ -135,6 +155,7 @@ async function summarizeWith(
   provider: LlmProvider,
   text: string,
   chunkSize: number,
+  system: string,
   instructions: string,
   targetWords: number,
   onProgress: OnProgress,
@@ -159,7 +180,7 @@ async function summarizeWith(
   if (chunks.length === 1) {
     onProgress({ stage: 'summarizing', part: 1, total: 1, model: provider.model });
     const summary = await ask([
-      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'system', content: system },
       { role: 'user', content: `${instructions}\n\n<document>\n${chunks[0]}\n</document>` },
     ]);
     return result(summary);
@@ -175,7 +196,7 @@ async function summarizeWith(
     onProgress({ stage: 'summarizing', part: i + 1, total: chunks.length, model: provider.model });
     partials.push(
       await ask([
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: system },
         {
           role: 'user',
           content:
@@ -195,7 +216,7 @@ async function summarizeWith(
     .join('\n\n');
 
   const summary = await ask([
-    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'system', content: system },
     {
       role: 'user',
       content:

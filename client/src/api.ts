@@ -8,17 +8,26 @@ import type {
   EmbedQueryResponse,
   ErrorResponse,
   HealthResponse,
+  Lang,
   ProgressStage,
   SummarizeEvent,
   SummarizeRequest,
   SummarizeResponse,
+  TranslateRequest,
+  TranslateResponse,
 } from './types';
+import { CodedError } from './i18n';
 
-// Friendlier text for Vercel's own error codes (sent as plain text, not JSON).
-const VERCEL_ERRORS: Record<string, string> = {
-  FUNCTION_PAYLOAD_TOO_LARGE: 'The file is too large for the server (max 3 MB).',
-  FUNCTION_INVOCATION_TIMEOUT: 'The server took too long to answer. Try a shorter document.',
+// Our own error codes for Vercel's error codes (sent as plain text, not JSON).
+const VERCEL_ERRORS: Record<string, CodedError['code']> = {
+  FUNCTION_PAYLOAD_TOO_LARGE: 'fileTooLarge',
+  FUNCTION_INVOCATION_TIMEOUT: 'timeout',
 };
+
+/** Turn the server's error JSON into an Error: a CodedError when it has a code, to translate it. */
+export function toError(body: ErrorResponse): Error {
+  return body.code ? new CodedError(body.code, body.params, body.error) : new Error(body.error);
+}
 
 async function readJson<T>(res: Response): Promise<T> {
   const text = await res.text();
@@ -31,15 +40,15 @@ async function readJson<T>(res: Response): Promise<T> {
     // (locally, Vite's proxy returns an empty body) or the hosting platform answered,
     // e.g. Vercel's plain-text errors like "FUNCTION_INVOCATION_TIMEOUT".
     const code = text.match(/^[A-Z][A-Z_]{5,}$/m)?.[0];
-    if (code) throw new Error(VERCEL_ERRORS[code] ?? `Server error ${res.status}: ${code}`);
-    if (import.meta.env.DEV && !text) {
-      throw new Error(`Server returned no data (HTTP ${res.status}). Is the backend running? (cd server && npm run dev)`);
-    }
-    throw new Error(`Server error (HTTP ${res.status}). Please try again.`);
+    if (code && VERCEL_ERRORS[code]) throw new CodedError(VERCEL_ERRORS[code]);
+    if (code) throw new Error(`Server error ${res.status}: ${code}`);
+    if (import.meta.env.DEV && !text) throw new CodedError('backendDown');
+    throw new CodedError('serverError', { status: res.status });
   }
 
   if (!res.ok) {
-    throw new Error((data as ErrorResponse).error ?? `Request failed (${res.status})`);
+    const body = data as Partial<ErrorResponse>;
+    throw body.error ? toError(body as ErrorResponse) : new CodedError('serverError', { status: res.status });
   }
   return data as T;
 }
@@ -49,7 +58,7 @@ function readAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve((reader.result as string).split(',')[1] ?? '');
-    reader.onerror = () => reject(new Error('Could not read the file.'));
+    reader.onerror = () => reject(new CodedError('readFailed'));
     reader.readAsDataURL(file);
   });
 }
@@ -60,11 +69,12 @@ function readAsBase64(file: File): Promise<string> {
  */
 export async function summarizeFile(
   file: File,
+  lang: Lang,
   onProgress: (progress: ProgressStage) => void,
 ): Promise<SummarizeResponse> {
   // We send the file as base64 inside JSON instead of a binary multipart upload:
   // Vercel rejects binary request bodies over ~1 MB, but lets text through.
-  const body: SummarizeRequest = { fileName: file.name, data: await readAsBase64(file) };
+  const body: SummarizeRequest = { fileName: file.name, data: await readAsBase64(file), lang };
   const res = await fetch('/api/summarize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -79,10 +89,10 @@ export async function summarizeFile(
     } else if (event.type === 'result') {
       result = event.result;
     } else {
-      throw new Error(event.error);
+      throw toError(event);
     }
   });
-  if (!result) throw new Error('The connection closed before the summary was ready. Please try again.');
+  if (!result) throw new CodedError('connectionClosed');
   return result;
 }
 
@@ -95,7 +105,7 @@ async function readNdjson<Event>(res: Response, onEvent: (event: Event) => void)
   // as a normal JSON error, so let readJson turn them into an Error.
   if (!res.ok || !res.headers.get('content-type')?.includes('ndjson') || !res.body) {
     await readJson<unknown>(res);
-    throw new Error(`Unexpected response from the server (HTTP ${res.status}).`);
+    throw new CodedError('serverError', { status: res.status });
   }
 
   // Read the stream chunk by chunk. A chunk can end in the middle of a line, so we
@@ -122,9 +132,10 @@ export async function askQuestion(
   question: string,
   passages: AskPassage[],
   history: ChatTurn[],
+  lang: Lang,
   onToken: (text: string) => void,
 ): Promise<string> {
-  const body: AskRequest = { question, passages, history };
+  const body: AskRequest = { question, passages, history, lang };
   const res = await fetch('/api/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -135,10 +146,21 @@ export async function askQuestion(
   await readNdjson<AskEvent>(res, (event) => {
     if (event.type === 'token') onToken(event.text);
     else if (event.type === 'done') model = event.model;
-    else throw new Error(event.error);
+    else throw toError(event);
   });
-  if (!model) throw new Error('The connection closed before the answer was complete. Please try again.');
+  if (!model) throw new CodedError('connectionClosed');
   return model;
+}
+
+/** Translate a summary into another language (when the user switches language afterwards). */
+export async function translateSummary(text: string, lang: Lang): Promise<TranslateResponse> {
+  const body: TranslateRequest = { text, lang };
+  const res = await fetch('/api/translate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return readJson<TranslateResponse>(res);
 }
 
 /**

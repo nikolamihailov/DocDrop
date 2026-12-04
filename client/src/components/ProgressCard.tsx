@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Hourglass, LoaderCircle } from 'lucide-react';
+import { useLang, type TranslateFn } from '../i18n';
 import type { ProgressStage } from '../types';
 
 interface ProgressCardProps {
@@ -12,30 +13,31 @@ export function shortModel(model: string): string {
   return model.split('/').pop() ?? model;
 }
 
-function describe(progress: ProgressStage | null): { label: string; percent: number | null } {
-  if (!progress) return { label: 'Uploading…', percent: 3 };
+function describe(t: TranslateFn, progress: ProgressStage | null): { label: string; percent: number | null } {
+  if (!progress) return { label: t('progress.uploading'), percent: 3 };
   switch (progress.stage) {
     case 'extracting':
-      return { label: 'Reading the document…', percent: 8 };
+      return { label: t('progress.reading'), percent: 8 };
     case 'summarizing':
       return progress.total === 1
-        ? { label: `Summarizing with ${shortModel(progress.model)}…`, percent: 40 }
+        ? { label: t('progress.summarizingWith', { model: shortModel(progress.model) }), percent: 40 }
         : {
-            label: `Summarizing part ${progress.part} of ${progress.total}…`,
+            label: t('progress.summarizingPart', { part: progress.part, total: progress.total }),
             percent: 10 + (80 * (progress.part - 1)) / progress.total,
           };
     case 'combining':
-      return { label: 'Combining the parts into one summary…', percent: 92 };
+      return { label: t('progress.combining'), percent: 92 };
     case 'fallback':
-      return { label: `First model unavailable, switching to ${shortModel(progress.model)}…`, percent: 10 };
+      return { label: t('progress.fallback', { model: shortModel(progress.model) }), percent: 10 };
     case 'waiting':
       // Keep the bar where it was; only the label changes.
-      return { label: `AI provider is busy (free tier), retrying in ${progress.seconds}s…`, percent: null };
+      return { label: t('progress.waiting', { seconds: progress.seconds }), percent: null };
   }
 }
 
 export default function ProgressCard({ progress }: ProgressCardProps) {
-  const { label, percent } = describe(progress);
+  const { t } = useLang();
+  const { label, percent } = describe(t, progress);
   const waiting = progress?.stage === 'waiting';
 
   // Remember the last real percentage so the bar doesn't jump back while waiting.
@@ -61,7 +63,7 @@ export default function ProgressCard({ progress }: ProgressCardProps) {
           <LoaderCircle className="size-5 shrink-0 animate-spin text-brand-500" />
         )}
         <p className="flex-1 font-medium text-zinc-800 dark:text-zinc-100">{label}</p>
-        <span className="text-sm text-zinc-500 tabular-nums dark:text-zinc-400">{seconds}s</span>
+        <span className="text-sm text-zinc-500 tabular-nums dark:text-zinc-400">{t('progress.seconds', { seconds })}</span>
       </div>
 
       <div className="mt-4 h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-white/10">

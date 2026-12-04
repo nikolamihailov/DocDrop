@@ -1,5 +1,6 @@
 import { useState, type DragEvent } from 'react';
 import { CloudUpload, FileText, X } from 'lucide-react';
+import { useLang } from '../i18n';
 
 export const ACCEPTED_EXTENSIONS = ['.pdf', '.docx', '.txt', '.md'];
 // Must match MAX_FILE_BYTES in server/src/index.ts (base64 + Vercel's 4.5 MB body cap).
@@ -18,6 +19,7 @@ function formatBytes(bytes: number): string {
 }
 
 export default function Dropzone({ file, onFileChange, disabled = false }: DropzoneProps) {
+  const { t } = useLang();
   const [dragging, setDragging] = useState(false);
 
   function handleDrop(e: DragEvent<HTMLElement>) {
@@ -41,7 +43,7 @@ export default function Dropzone({ file, onFileChange, disabled = false }: Dropz
           type="button"
           onClick={() => onFileChange(null)}
           disabled={disabled}
-          aria-label="Remove file"
+          aria-label={t('upload.removeFile')}
           className="grid size-9 place-items-center rounded-lg text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-white"
         >
           <X className="size-5" />
@@ -76,9 +78,9 @@ export default function Dropzone({ file, onFileChange, disabled = false }: Dropz
       </div>
       <div>
         <p className="font-medium text-zinc-900 dark:text-white">
-          Drop your document here or <span className="text-brand-600 dark:text-brand-400">browse</span>
+          {t('upload.dropTitle')} <span className="text-brand-600 dark:text-brand-400">{t('upload.dropBrowse')}</span>
         </p>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">PDF, DOCX, TXT or MD · up to 3 MB</p>
+        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">{t('upload.dropHint')}</p>
       </div>
     </label>
   );

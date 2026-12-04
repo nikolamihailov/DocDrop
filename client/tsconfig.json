@@ -9,6 +9,8 @@
     "strict": true,
     "noEmit": true,
     "isolatedModules": true,
+    // Lets us `import en from './locales/en.json'` with its real type (for typed translation keys).
+    "resolveJsonModule": true,
     "skipLibCheck": true,
     "types": ["vite/client"]
   },

@@ -1,9 +1,12 @@
 import express, { type ErrorRequestHandler, type Response } from 'express';
 import { answerQuestion, cleanHistory, rewriteQuestion } from './answer.js';
-import { extractTextFromFile, UserError } from './extract.js';
+import { AppError, toErrorResponse, UserError } from './errors.js';
+import { extractTextFromFile } from './extract.js';
+import { parseLang } from './languages.js';
 import { summarizeDocument } from './summarize.js';
+import { translateText } from './translate.js';
 import { getProvider } from './llm.js';
-import { buildIndex, embedQuery, ragEnabled } from './rag.js';
+import { buildIndex, embedQuery, QA_NOT_CONFIGURED, ragEnabled } from './rag.js';
 import type {
   AskEvent,
   AskRequest,
@@ -14,6 +17,8 @@ import type {
   SummarizeEvent,
   SummarizeRequest,
   SummarizeResponse,
+  TranslateRequest,
+  TranslateResponse,
 } from './types.js';
 
 const app = express();
@@ -22,6 +27,8 @@ const PORT = Number(process.env.PORT) || 3001;
 // Max size of the original file. The client sends it base64-encoded, which is ~4/3
 // bigger, and Vercel caps request bodies at 4.5 MB: 3 MB * 4/3 = 4 MB fits.
 const MAX_FILE_BYTES = 3 * 1024 * 1024;
+const FILE_TOO_LARGE = () => new UserError('File is too large. The maximum size is 3 MB.', 'fileTooLarge');
+const QUESTION_TOO_LONG = () => new UserError('Question is too long (max 2,000 characters).', 'questionTooLong');
 
 // Uploads arrive as JSON { fileName, data } with the file base64-encoded, not as a
 // multipart/form-data binary upload. Why: on Vercel Services, raw binary request
@@ -46,7 +53,7 @@ app.post('/api/embed-query', async (req, res) => {
   if (typeof text !== 'string' || !text.trim() || typeof model !== 'string') {
     throw new UserError('Expected JSON { text, model, history? }');
   }
-  if (text.length > 2000) throw new UserError('Question is too long (max 2,000 characters).');
+  if (text.length > 2000) throw QUESTION_TOO_LONG();
 
   const searchQuery = await rewriteQuestion(text.trim(), cleanHistory(history));
   if (searchQuery !== text.trim()) console.log(`[rag] rewrote "${text.trim()}" -> "${searchQuery}"`);
@@ -75,11 +82,11 @@ const MAX_PASSAGES = 20;
 const MAX_PASSAGE_CHARS = 20_000; // all passages together: keeps the prompt small and cheap
 
 app.post('/api/ask', async (req, res) => {
-  const { question, passages, history } = (req.body ?? {}) as Partial<AskRequest>;
+  const { question, passages, history, lang } = (req.body ?? {}) as Partial<AskRequest>;
   if (typeof question !== 'string' || !question.trim() || !Array.isArray(passages) || passages.length === 0) {
     throw new UserError('Expected JSON { question, passages: [{ chunk, text }] }');
   }
-  if (question.length > 2000) throw new UserError('Question is too long (max 2,000 characters).');
+  if (question.length > 2000) throw QUESTION_TOO_LONG();
   const valid = passages.every((p) => typeof p?.text === 'string' && Number.isInteger(p?.chunk));
   const totalChars = passages.reduce((sum, p) => sum + (p?.text?.length ?? 0), 0);
   if (!valid || passages.length > MAX_PASSAGES || totalChars > MAX_PASSAGE_CHARS) {
@@ -88,13 +95,13 @@ app.post('/api/ask', async (req, res) => {
 
   const send = startNdjson<AskEvent>(res);
   try {
-    const model = await answerQuestion(question.trim(), passages, cleanHistory(history), (text) =>
+    const model = await answerQuestion(question.trim(), passages, cleanHistory(history), parseLang(lang), (text) =>
       send({ type: 'token', text }),
     );
     send({ type: 'done', model });
   } catch (err) {
     console.error('[ask]', err);
-    send({ type: 'error', error: err instanceof Error ? err.message : 'Unknown error' });
+    send({ type: 'error', ...toErrorResponse(err) });
   } finally {
     res.end();
   }
@@ -111,12 +118,13 @@ app.post('/api/summarize', async (req, res) => {
   // Problems with the request itself are thrown BEFORE streaming starts, so they
   // still become normal JSON errors with a 4xx status (Express 5 forwards errors
   // thrown in async handlers to the error handler below).
-  const { fileName, data } = (req.body ?? {}) as Partial<SummarizeRequest>;
+  const { fileName, data, lang: requestedLang } = (req.body ?? {}) as Partial<SummarizeRequest>;
   if (typeof fileName !== 'string' || typeof data !== 'string' || !fileName || !data) {
-    throw new UserError('Expected JSON { fileName, data } with the file base64-encoded in "data"');
+    throw new UserError('Expected JSON { fileName, data, lang } with the file base64-encoded in "data"');
   }
+  const lang = parseLang(requestedLang);
   const buffer = Buffer.from(data, 'base64');
-  if (buffer.length > MAX_FILE_BYTES) throw new UserError('File is too large. The maximum size is 3 MB.');
+  if (buffer.length > MAX_FILE_BYTES) throw FILE_TOO_LARGE();
 
   // From here on, the status is 200 and everything (including errors) is an event.
   const send = startNdjson<SummarizeEvent>(res);
@@ -128,21 +136,22 @@ app.post('/api/summarize', async (req, res) => {
     // Summary and Q&A index are independent, so build them AT THE SAME TIME (Promise.all).
     // The index must never break the summary: its errors become `indexError` instead.
     const [{ summary, chunks, model, targetWords }, { index, indexError }] = await Promise.all([
-      summarizeDocument(text, (progress) => send({ type: 'progress', ...progress })),
+      summarizeDocument(text, lang, (progress) => send({ type: 'progress', ...progress })),
       ragEnabled()
         ? buildIndex(text).then(
             (index) => ({ index, indexError: null }),
             (err: unknown) => {
               console.warn('[rag] indexing failed:', err);
-              return { index: null, indexError: err instanceof Error ? err.message : 'Indexing failed' };
+              return { index: null, indexError: toErrorResponse(err) };
             },
           )
-        : { index: null, indexError: 'Q&A is not configured on the server (EMBEDDING_MODEL is not set).' },
+        : { index: null, indexError: toErrorResponse(new AppError(QA_NOT_CONFIGURED, 'qaNotConfigured')) },
     ]);
 
     const result: SummarizeResponse = {
       fileName,
       summary,
+      lang,
       index,
       indexError,
       stats: {
@@ -157,22 +166,38 @@ app.post('/api/summarize', async (req, res) => {
     send({ type: 'result', result });
   } catch (err) {
     if (!(err instanceof UserError)) console.error(err);
-    send({ type: 'error', error: err instanceof Error ? err.message : 'Unknown error' });
+    send({ type: 'error', ...toErrorResponse(err) });
   } finally {
     res.end();
   }
+});
+
+// Translate a finished summary, when the user switches language afterwards.
+// A summary is at most ~900 words; the limit just keeps the request reasonable.
+const MAX_TRANSLATE_CHARS = 20_000;
+
+app.post('/api/translate', async (req, res) => {
+  const { text, lang } = (req.body ?? {}) as Partial<TranslateRequest>;
+  if (typeof text !== 'string' || !text.trim() || typeof lang !== 'string') {
+    throw new UserError('Expected JSON { text, lang }');
+  }
+  if (text.length > MAX_TRANSLATE_CHARS) {
+    throw new UserError(`Text is too long to translate (max ${MAX_TRANSLATE_CHARS} characters).`, 'textTooLong');
+  }
+  const body: TranslateResponse = await translateText(text, parseLang(lang));
+  res.json(body);
 });
 
 // Central error handler: user mistakes -> 4xx, everything else -> 500.
 const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   // express.json() errors carry their own status: 413 (body too large) or 400 (bad JSON).
   if (err?.type === 'entity.too.large') {
-    res.status(413).json({ error: 'File is too large. The maximum size is 3 MB.' } satisfies ErrorResponse);
+    res.status(413).json(toErrorResponse(FILE_TOO_LARGE()) satisfies ErrorResponse);
     return;
   }
   const isUserError = err instanceof UserError || err?.type === 'entity.parse.failed';
   if (!isUserError) console.error(err);
-  const body: ErrorResponse = { error: err instanceof Error ? err.message : 'Unknown error' };
+  const body: ErrorResponse = toErrorResponse(err);
   res.status(isUserError ? 400 : 500).json(body);
 };
 app.use(errorHandler);

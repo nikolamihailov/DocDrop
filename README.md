@@ -109,6 +109,30 @@ After summarizing, open the browser console and type `docdropIndex` to explore t
 
 **Next steps:** keeping documents and chats across reloads (IndexedDB), several documents at once, and later a vector database (pgvector, sqlite-vec) plus better retrieval (chunking by headings, hybrid keyword + vector search, reranking).
 
+## Languages (English / Bulgarian)
+
+The **EN | BG** switch in the header changes the whole app. On the first visit, the browser's language decides; after that, the choice is remembered (`localStorage`).
+
+| What | How it's translated | Where |
+|---|---|---|
+| UI text | One JSON file per language: nested keys, `{placeholders}`, `_one`/`_other` plurals (the i18next format). A ~100-line `t()` reads them, no library | [client/src/locales/](client/src/locales/), [client/src/i18n.tsx](client/src/i18n.tsx) |
+| Errors | The server sends a `code` + `params` next to the English text; the browser shows `errors.<code>` from the locale file | [server/src/errors.ts](server/src/errors.ts) |
+| Summary | Written in the UI language, whatever the document's language (`lang` in the request; headings given per language) | [server/src/summarize.ts](server/src/summarize.ts) |
+| Chat answers | In the question's language; the UI language only when that's unclear | [server/src/answer.ts](server/src/answer.ts) |
+| Switching after upload | The summary offers a one-call translation (`/api/translate`) instead of summarizing again; each version is kept, so switching back is instant | [server/src/translate.ts](server/src/translate.ts), [SummaryCard.tsx](client/src/components/SummaryCard.tsx) |
+
+**Safety nets.** `en.json` is the source of truth, and the keys of `t()` are typed from it:
+- A typo'd key is a TypeScript error.
+- So is a key missing from another language's file.
+- In development, the console also warns about extra keys and placeholders that don't match (`{model}` vs `{modle}`).
+- Plurals use `Intl.PluralRules`, so languages with more forms (`_few`, `_many`) need no code changes.
+
+To add a language:
+1. Copy `en.json` to `xx.json` and translate it.
+2. Add `'xx'` to `Lang`/`LANGS` in both `types.ts` files.
+3. Add it to `LOCALES` in `i18n.tsx`.
+4. Add it to `LANGUAGE_NAMES` and `HEADINGS` on the server.
+
 ## Limitations (on purpose)
 
 - Old `.doc` files and scanned PDFs (images) are not supported. Those would need conversion or OCR.

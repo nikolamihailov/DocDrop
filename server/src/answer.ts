@@ -8,14 +8,17 @@
 // RAG step 4: CHAT HISTORY. LLMs are stateless: each request starts from zero. A
 // "conversation" is just the earlier messages sent again with every new question.
 import { chat, chatStream, defaultProvider, getProvider, type ChatMessage } from './llm.js';
-import type { AskPassage, ChatTurn } from './types.js';
+import { LANGUAGE_NAMES } from './languages.js';
+import type { AskPassage, ChatTurn, Lang } from './types.js';
 
 // Prompt tuning notes (each rule fixes a problem we actually saw):
 // - Too strict ("only state what's written") made it refuse questions like "is he a good
 //   developer?" about a CV. Reasonable conclusions are fine, IF they say what they're based on.
 // - Too loose, it filled in from general knowledge (a table of JavaScript functions the
 //   document never listed). Hence: no outside knowledge, and cite every statement.
-const SYSTEM_PROMPT = `You answer questions about a document. You are given numbered excerpts from it.
+// - Language: the question's own language wins (someone may ask in English with the UI in
+//   Bulgarian). The UI language only decides when the question doesn't show one, e.g. "GDPR?".
+const systemPrompt = (lang: Lang) => `You answer questions about a document. You are given numbered excerpts from it.
 
 Rules:
 - Base your answer on the excerpts. Do NOT add facts from outside knowledge, even if you know them.
@@ -23,6 +26,7 @@ Rules:
 - Cite the excerpt(s) after each statement, like [1] or [2][3]. A statement you can't cite doesn't belong in the answer.
 - If the excerpts contain nothing relevant, say briefly that the document doesn't cover it. Don't guess.
 - Answer in the same language as the question, even if the excerpts are in another language.
+  If the question's language is unclear (e.g. only a name, number or acronym), answer in ${LANGUAGE_NAMES[lang]}.
 - Be direct and concise, like a helpful chat reply. Use Markdown lists or tables only when they really help.
 - Earlier messages in the conversation are context for follow-up questions (what "it" or "that" refers to).
   Facts in your answer must still come from the current excerpts.`;
@@ -101,11 +105,12 @@ export async function answerQuestion(
   question: string,
   passages: AskPassage[],
   history: ChatTurn[],
+  lang: Lang,
   onToken: (text: string) => void,
 ): Promise<string> {
   // system → earlier turns (user/assistant pairs) → excerpts + new question
   const messages: ChatMessage[] = [
-    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'system', content: systemPrompt(lang) },
     ...historyMessages(history),
     { role: 'user', content: buildPrompt(question, passages) },
   ];

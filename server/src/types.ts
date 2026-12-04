@@ -1,10 +1,43 @@
 // Shapes of the JSON the API returns. The client has a copy in client/src/types.ts:
 // keep the two in sync when you change the API.
 
+/** Languages the app speaks. The UI, the summary and chat answers follow the chosen one. */
+export type Lang = 'en' | 'bg';
+export const LANGS: Lang[] = ['en', 'bg'];
+
+/**
+ * Errors the user can see carry a `code` (+ `params`), so the browser can show them in
+ * the user's language. `error` is the English text: for logs, and as a fallback.
+ */
+export type ErrorCode =
+  | 'fileTooLarge' // params: none
+  | 'unsupportedFile' // ext, supported
+  | 'unreadableFile' // type
+  | 'noText'
+  | 'questionTooLong'
+  | 'textTooLong'
+  | 'limitReached' // model, minutes
+  | 'rateLimited' // model
+  | 'overloaded' // model
+  | 'emptyAnswer' // model
+  | 'requestFailed' // model, status
+  | 'qaNotConfigured'
+  | 'indexModelMismatch'
+  // Only the browser produces these:
+  | 'timeout'
+  | 'backendDown'
+  | 'serverError' // status
+  | 'connectionClosed'
+  | 'readFailed';
+
+export type ErrorParams = Record<string, string | number>;
+
 /** Body of POST /api/summarize. `data` is the file's bytes, base64-encoded. */
 export interface SummarizeRequest {
   fileName: string;
   data: string;
+  /** Language to write the summary in. */
+  lang: Lang;
 }
 
 export interface SummaryStats {
@@ -35,10 +68,12 @@ export interface DocumentIndex {
 export interface SummarizeResponse {
   fileName: string;
   summary: string;
+  /** Language the summary is written in. */
+  lang: Lang;
   stats: SummaryStats;
   /** null when Q&A is unavailable; then indexError says why. */
   index: DocumentIndex | null;
-  indexError: string | null;
+  indexError: ErrorResponse | null;
 }
 
 /** What the server is doing right now, streamed to the client while it works. */
@@ -56,7 +91,7 @@ export type ProgressStage =
 export type SummarizeEvent =
   | ({ type: 'progress' } & ProgressStage)
   | { type: 'result'; result: SummarizeResponse }
-  | { type: 'error'; error: string };
+  | ({ type: 'error' } & ErrorResponse);
 
 /** One earlier exchange in the conversation. The LLM remembers nothing, so we resend these. */
 export interface ChatTurn {
@@ -93,6 +128,8 @@ export interface AskRequest {
   passages: AskPassage[];
   /** Earlier turns of the conversation, oldest first. */
   history?: ChatTurn[];
+  /** The UI language: used when the question's own language is unclear. */
+  lang: Lang;
 }
 
 /**
@@ -102,7 +139,18 @@ export interface AskRequest {
 export type AskEvent =
   | { type: 'token'; text: string }
   | { type: 'done'; model: string }
-  | { type: 'error'; error: string };
+  | ({ type: 'error' } & ErrorResponse);
+
+/** Body of POST /api/translate: translate a (Markdown) summary into another language. */
+export interface TranslateRequest {
+  text: string;
+  lang: Lang;
+}
+
+export interface TranslateResponse {
+  text: string;
+  model: string;
+}
 
 export interface HealthResponse {
   ok: boolean;
@@ -113,4 +161,6 @@ export interface HealthResponse {
 
 export interface ErrorResponse {
   error: string;
+  code?: ErrorCode;
+  params?: ErrorParams;
 }

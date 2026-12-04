@@ -6,7 +6,7 @@
 // same way and compared with every chunk vector to find the chunks that answer it.
 import { chunkText } from './chunk.js';
 import { embed, embeddingConfig } from './embeddings.js';
-import { UserError } from './extract.js';
+import { AppError, UserError } from './errors.js';
 import type { DocumentIndex } from './types.js';
 
 // Much smaller chunks than for summarizing (12,000): a chunk should be about ONE topic,
@@ -15,6 +15,8 @@ import type { DocumentIndex } from './types.js';
 const RAG_CHUNK_SIZE = 1500;
 const RAG_CHUNK_OVERLAP = 200;
 
+export const QA_NOT_CONFIGURED = 'Q&A is not configured on the server (EMBEDDING_MODEL is not set).';
+
 /** Whether embeddings are configured (EMBEDDING_MODEL in .env). */
 export function ragEnabled(): boolean {
   return embeddingConfig() !== null;
@@ -22,7 +24,7 @@ export function ragEnabled(): boolean {
 
 export async function buildIndex(text: string): Promise<DocumentIndex> {
   const config = embeddingConfig();
-  if (!config) throw new Error('Q&A is not configured on the server (EMBEDDING_MODEL is not set).');
+  if (!config) throw new AppError(QA_NOT_CONFIGURED, 'qaNotConfigured');
 
   const chunks = chunkText(text, { chunkSize: RAG_CHUNK_SIZE, overlap: RAG_CHUNK_OVERLAP });
   const started = Date.now();
@@ -62,9 +64,12 @@ function normalize(vector: number[]): number[] {
 // live in different "spaces" and comparing them is meaningless.
 export async function embedQuery(text: string, indexModel: string): Promise<number[]> {
   const config = embeddingConfig();
-  if (!config) throw new UserError('Q&A is not configured on the server (EMBEDDING_MODEL is not set).');
+  if (!config) throw new UserError(QA_NOT_CONFIGURED, 'qaNotConfigured');
   if (indexModel !== config.model) {
-    throw new UserError('This document was indexed with a different embedding model. Please upload it again.');
+    throw new UserError(
+      'This document was indexed with a different embedding model. Please upload it again.',
+      'indexModelMismatch',
+    );
   }
   const [vector] = await embed([text], config);
   return normalize(vector);

@@ -3,6 +3,7 @@ import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ArrowUp, ChevronDown, CircleAlert, FileText, MessagesSquare, RotateCcw } from 'lucide-react';
 import { askQuestion, embedQuery } from '../api';
+import { errorText, useLang } from '../i18n';
 import { search, type LoadedIndex, type SearchHit } from '../rag';
 import type { ChatTurn } from '../types';
 
@@ -19,7 +20,8 @@ const WHOLE_DOCUMENT_MAX_CHARS = 12_000;
 // For bigger documents: how many passages search picks. More = more context, more tokens.
 const TOP_K = 6;
 
-const SUGGESTIONS = ['What is this document about?', 'What are the most important points?', 'Is there anything I need to do?'];
+// Keys under chat.suggestions in the locale files.
+const SUGGESTIONS = ['about', 'important', 'todo'] as const;
 
 interface Turn {
   question: string;
@@ -30,7 +32,8 @@ interface Turn {
   /** The answer so far: it grows as tokens stream in. */
   answer: string;
   status: 'thinking' | 'answering' | 'done' | 'error';
-  error?: string;
+  /** Kept as the error itself, so it's shown in the current language. */
+  error?: unknown;
 }
 
 /**
@@ -39,6 +42,7 @@ interface Turn {
  *   2. send question + passages + earlier turns to the LLM, stream back the answer
  */
 export default function ChatPanel({ index }: ChatPanelProps) {
+  const { lang, t } = useLang();
   const [input, setInput] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -90,11 +94,12 @@ export default function ChatPanel({ index }: ChatPanelProps) {
         q,
         sources.map(({ chunk, text }) => ({ chunk, text })),
         history,
-        (token) => updateTurn(i, (t) => ({ answer: t.answer + token })),
+        lang,
+        (token) => updateTurn(i, (turn) => ({ answer: turn.answer + token })),
       );
       updateTurn(i, () => ({ status: 'done' }));
     } catch (err) {
-      updateTurn(i, () => ({ status: 'error', error: err instanceof Error ? err.message : String(err) }));
+      updateTurn(i, () => ({ status: 'error', error: err }));
     }
   }
 
@@ -108,18 +113,18 @@ export default function ChatPanel({ index }: ChatPanelProps) {
       <header className="flex items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3 dark:border-white/10">
         <p className="flex items-center gap-2 text-sm font-semibold">
           <MessagesSquare className="size-4 text-brand-500" />
-          Chat about this document
+          {t('chat.title')}
         </p>
         {turns.length > 0 && (
           <button
             type="button"
             onClick={() => setTurns([])}
             disabled={busy}
-            title="Start a new chat"
+            title={t('chat.newChatTitle')}
             className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <RotateCcw className="size-3.5" />
-            New chat
+            {t('chat.newChat')}
           </button>
         )}
       </header>
@@ -129,10 +134,10 @@ export default function ChatPanel({ index }: ChatPanelProps) {
         {turns.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-4 py-6 text-center">
             <p className="max-w-xs text-sm text-zinc-500 dark:text-zinc-400">
-              Ask anything about the document. Answers are based only on its content, with sources.
+              {t('chat.intro')}
             </p>
             <div className="flex flex-wrap justify-center gap-2">
-              {SUGGESTIONS.map((s) => (
+              {SUGGESTIONS.map((key) => t(`chat.suggestions.${key}`)).map((s) => (
                 <button
                   key={s}
                   type="button"
@@ -155,14 +160,14 @@ export default function ChatPanel({ index }: ChatPanelProps) {
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder={turns.length ? 'Ask a follow-up…' : 'Ask a question…'}
+          placeholder={turns.length ? t('chat.followUpPlaceholder') : t('chat.askPlaceholder')}
           maxLength={2000}
           className="min-w-0 flex-1 rounded-xl bg-zinc-100 px-4 py-2.5 text-sm outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-brand-500/30 dark:bg-white/5"
         />
         <button
           type="submit"
           disabled={busy || !input.trim()}
-          aria-label="Send"
+          aria-label={t('chat.send')}
           className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-600 text-white transition hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ArrowUp className="size-5" />
@@ -173,6 +178,7 @@ export default function ChatPanel({ index }: ChatPanelProps) {
 }
 
 function Message({ turn, total }: { turn: Turn; total: number }) {
+  const { t } = useLang();
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [openSource, setOpenSource] = useState<number | null>(null);
   const sourcesRef = useRef<HTMLDivElement>(null);
@@ -235,7 +241,7 @@ function Message({ turn, total }: { turn: Turn; total: number }) {
           {turn.status === 'error' && (
             <p className="flex items-start gap-2 text-sm text-red-600 dark:text-red-300">
               <CircleAlert className="mt-0.5 size-4 shrink-0" />
-              {turn.error}
+              {errorText(t, turn.error)}
             </p>
           )}
 
@@ -247,7 +253,7 @@ function Message({ turn, total }: { turn: Turn; total: number }) {
                 className="flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
               >
                 <FileText className="size-3.5" />
-                {turn.searchQuery === null ? 'Based on the whole document' : `${turn.sources.length} sources`}
+                {turn.searchQuery === null ? t('chat.basedOnWholeDocument') : t('chat.sources', { count: turn.sources.length })}
                 <ChevronDown className={`size-3.5 transition ${sourcesOpen ? 'rotate-180' : ''}`} />
               </button>
 
@@ -256,8 +262,8 @@ function Message({ turn, total }: { turn: Turn; total: number }) {
                   {/* How the passages were chosen: useful to understand an answer */}
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     {turn.searchQuery === null
-                      ? `The document is short, so all ${total} passages were sent.`
-                      : `Searched for "${turn.searchQuery}": the ${turn.sources.length} closest of ${total} passages (similarity score on the right).`}
+                      ? t('chat.allPassagesSent', { count: total })
+                      : t('chat.searchedFor', { query: turn.searchQuery, count: turn.sources.length, total })}
                   </p>
                   {turn.sources.map((hit, i) => (
                     <SourceRow
@@ -315,8 +321,9 @@ function linkCitations(answer: string, count: number): string {
 
 /** The "…" animation while the answer is on its way. */
 function TypingDots() {
+  const { t } = useLang();
   return (
-    <span className="flex gap-1 py-1.5" aria-label="Thinking">
+    <span className="flex gap-1 py-1.5" aria-label={t('chat.thinking')}>
       {[0, 150, 300].map((delay) => (
         <span
           key={delay}

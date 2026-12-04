@@ -1,0 +1,91 @@
+{
+  "language": {
+    "label": "Language",
+    "en": "English",
+    "bg": "Bulgarian"
+  },
+  "header": {
+    "connecting": "Connecting…",
+    "backendOffline": "Backend offline",
+    "noModel": "no model set",
+    "heroTitle": "Understand any document",
+    "heroHighlight": "in seconds",
+    "heroText": "Upload a PDF, Word document or text file to get a structured summary, then ask questions and get answers with sources from the document."
+  },
+  "upload": {
+    "dropTitle": "Drop your document here or",
+    "dropBrowse": "browse",
+    "dropHint": "PDF, DOCX, TXT or MD · up to 3 MB",
+    "removeFile": "Remove file",
+    "summarize": "Summarize",
+    "summarizing": "Summarizing…"
+  },
+  "progress": {
+    "uploading": "Uploading…",
+    "reading": "Reading the document…",
+    "summarizingWith": "Summarizing with {model}…",
+    "summarizingPart": "Summarizing part {part} of {total}…",
+    "combining": "Combining the parts into one summary…",
+    "fallback": "First model unavailable, switching to {model}…",
+    "waiting": "AI provider is busy (free tier), retrying in {seconds}s…",
+    "seconds": "{seconds}s"
+  },
+  "summary": {
+    "title": "Summary",
+    "copy": "Copy",
+    "copied": "Copied",
+    "show": "Show",
+    "hide": "Hide",
+    "tokens": "~{count} tokens",
+    "chunks_one": "{count} chunk",
+    "chunks_other": "{count} chunks",
+    "words": "{actual} / ~{target} words",
+    "passagesIndexed_one": "{count} passage indexed for Q&A",
+    "passagesIndexed_other": "{count} passages indexed for Q&A",
+    "qaUnavailable": "Q&A unavailable",
+    "inOtherLanguage": "This summary is in {language}.",
+    "translateTo": "Translate to {language}",
+    "translating": "Translating…"
+  },
+  "chat": {
+    "title": "Chat about this document",
+    "newChat": "New chat",
+    "newChatTitle": "Start a new chat",
+    "intro": "Ask anything about the document. Answers are based only on its content, with sources.",
+    "suggestions": {
+      "about": "What is this document about?",
+      "important": "What are the most important points?",
+      "todo": "Is there anything I need to do?"
+    },
+    "askPlaceholder": "Ask a question…",
+    "followUpPlaceholder": "Ask a follow-up…",
+    "send": "Send",
+    "thinking": "Thinking",
+    "basedOnWholeDocument": "Based on the whole document",
+    "sources_one": "{count} source",
+    "sources_other": "{count} sources",
+    "allPassagesSent_one": "The document is short, so its only passage was sent.",
+    "allPassagesSent_other": "The document is short, so all {count} passages were sent.",
+    "searchedFor": "Searched for \"{query}\": the {count} closest of {total} passages (similarity score on the right)."
+  },
+  "errors": {
+    "fileTooLarge": "File is too large. The maximum size is 3 MB.",
+    "unsupportedFile": "Unsupported file. Please choose: {supported}",
+    "unreadableFile": "Could not read this {type} file. It may be damaged or password-protected.",
+    "noText": "No text found in the document (is it a scanned PDF?)",
+    "questionTooLong": "Question is too long (max 2,000 characters).",
+    "textTooLong": "The text is too long to translate.",
+    "limitReached": "{model}: free-tier limit reached for now (available again in ~{minutes} min).",
+    "rateLimited": "{model}: free-tier rate limit reached. Wait a minute and try again.",
+    "overloaded": "{model} is overloaded right now. Please try again in a moment.",
+    "emptyAnswer": "{model} returned an empty answer. Please try again.",
+    "requestFailed": "Request to {model} failed ({status}).",
+    "qaNotConfigured": "Q&A is not configured on the server.",
+    "indexModelMismatch": "This document was indexed with a different embedding model. Please upload it again.",
+    "timeout": "The server took too long to answer. Try a shorter document.",
+    "backendDown": "Server returned no data. Is the backend running? (cd server && npm run dev)",
+    "serverError": "Server error (HTTP {status}). Please try again.",
+    "connectionClosed": "The connection closed before the answer was ready. Please try again.",
+    "readFailed": "Could not read the file."
+  }
+}
