@@ -6,6 +6,7 @@ import { parseLang } from './languages.js';
 import { summarizeDocument } from './summarize.js';
 import { translateText } from './translate.js';
 import { getProvider } from './llm.js';
+import { getVideoTitle, requireYouTubeId, transcribeWithGemini, videoProvider, watchUrl } from './youtube.js';
 import { buildIndex, embedQuery, QA_NOT_CONFIGURED, ragEnabled } from './rag.js';
 import type {
   AskEvent,
@@ -15,7 +16,7 @@ import type {
   ErrorResponse,
   HealthResponse,
   SummarizeEvent,
-  SummarizeRequest,
+  SourceKind,
   SummarizeResponse,
   TranslateRequest,
   TranslateResponse,
@@ -82,7 +83,7 @@ const MAX_PASSAGES = 20;
 const MAX_PASSAGE_CHARS = 20_000; // all passages together: keeps the prompt small and cheap
 
 app.post('/api/ask', async (req, res) => {
-  const { question, passages, history, lang } = (req.body ?? {}) as Partial<AskRequest>;
+  const { question, passages, history, lang, source } = (req.body ?? {}) as Partial<AskRequest>;
   if (typeof question !== 'string' || !question.trim() || !Array.isArray(passages) || passages.length === 0) {
     throw new UserError('Expected JSON { question, passages: [{ chunk, text }] }');
   }
@@ -95,7 +96,7 @@ app.post('/api/ask', async (req, res) => {
 
   const send = startNdjson<AskEvent>(res);
   try {
-    const model = await answerQuestion(question.trim(), passages, cleanHistory(history), parseLang(lang), (text) =>
+    const model = await answerQuestion(question.trim(), passages, cleanHistory(history), parseLang(lang), source === 'video' ? 'video' : 'file', (text) =>
       send({ type: 'token', text }),
     );
     send({ type: 'done', model });
@@ -107,7 +108,7 @@ app.post('/api/ask', async (req, res) => {
   }
 });
 
-// The whole pipeline: upload -> extract text -> chunk -> LLM -> summary.
+// The whole pipeline: file or video -> text -> chunk -> LLM -> summary.
 //
 // Instead of one JSON answer at the end, this route STREAMS its progress: it writes
 // one JSON object per line (NDJSON) as it goes, and the browser reads them as they
@@ -118,25 +119,54 @@ app.post('/api/summarize', async (req, res) => {
   // Problems with the request itself are thrown BEFORE streaming starts, so they
   // still become normal JSON errors with a 4xx status (Express 5 forwards errors
   // thrown in async handlers to the error handler below).
-  const { fileName, data, lang: requestedLang } = (req.body ?? {}) as Partial<SummarizeRequest>;
-  if (typeof fileName !== 'string' || typeof data !== 'string' || !fileName || !data) {
-    throw new UserError('Expected JSON { fileName, data, lang } with the file base64-encoded in "data"');
+  const body = (req.body ?? {}) as Partial<{ fileName: string; data: string; youtubeUrl: string; lang: string }>;
+  const lang = parseLang(body.lang);
+
+  // Step 1 differs per source; it only has to produce TEXT. Everything after is shared.
+  type Source = { kind: SourceKind; name: string; sourceUrl?: string; getText: (send: (e: SummarizeEvent) => void) => Promise<string> };
+  let source: Source;
+
+  if (typeof body.youtubeUrl === 'string') {
+    const id = requireYouTubeId(body.youtubeUrl);
+    source = {
+      kind: 'video',
+      name: await getVideoTitle(id),
+      sourceUrl: watchUrl(id),
+      getText: async (send) => {
+        send({ type: 'progress', stage: 'watching', model: videoProvider()?.model ?? 'gemini' });
+        const { text } = await transcribeWithGemini(id, (ms) =>
+          send({ type: 'progress', stage: 'waiting', seconds: Math.ceil(ms / 1000) }),
+        );
+        return text;
+      },
+    };
+  } else {
+    const { fileName, data } = body;
+    if (typeof fileName !== 'string' || typeof data !== 'string' || !fileName || !data) {
+      throw new UserError('Expected JSON { fileName, data, lang } (file base64-encoded) or { youtubeUrl, lang }');
+    }
+    const buffer = Buffer.from(data, 'base64');
+    if (buffer.length > MAX_FILE_BYTES) throw FILE_TOO_LARGE();
+    source = {
+      kind: 'file',
+      name: fileName,
+      getText: async (send) => {
+        send({ type: 'progress', stage: 'extracting' });
+        return extractTextFromFile({ originalname: fileName, buffer });
+      },
+    };
   }
-  const lang = parseLang(requestedLang);
-  const buffer = Buffer.from(data, 'base64');
-  if (buffer.length > MAX_FILE_BYTES) throw FILE_TOO_LARGE();
 
   // From here on, the status is 200 and everything (including errors) is an event.
   const send = startNdjson<SummarizeEvent>(res);
 
   try {
     const started = Date.now();
-    send({ type: 'progress', stage: 'extracting' });
-    const text = await extractTextFromFile({ originalname: fileName, buffer });
+    const text = await source.getText(send);
     // Summary and Q&A index are independent, so build them AT THE SAME TIME (Promise.all).
     // The index must never break the summary: its errors become `indexError` instead.
     const [{ summary, chunks, model, targetWords }, { index, indexError }] = await Promise.all([
-      summarizeDocument(text, lang, (progress) => send({ type: 'progress', ...progress })),
+      summarizeDocument(text, lang, source.kind, (progress) => send({ type: 'progress', ...progress })),
       ragEnabled()
         ? buildIndex(text).then(
             (index) => ({ index, indexError: null }),
@@ -149,7 +179,9 @@ app.post('/api/summarize', async (req, res) => {
     ]);
 
     const result: SummarizeResponse = {
-      fileName,
+      fileName: source.name,
+      source: source.kind,
+      sourceUrl: source.sourceUrl,
       summary,
       lang,
       index,

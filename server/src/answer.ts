@@ -9,7 +9,14 @@
 // "conversation" is just the earlier messages sent again with every new question.
 import { chat, chatStream, defaultProvider, getProvider, type ChatMessage } from './llm.js';
 import { LANGUAGE_NAMES } from './languages.js';
-import type { AskPassage, ChatTurn, Lang } from './types.js';
+import type { AskPassage, ChatTurn, Lang, SourceKind } from './types.js';
+
+// What to call the source in prompts. A video's excerpts come from its transcript
+// (youtube.ts), but users think of it as "the video", so answers should too.
+const NOUN: Record<SourceKind, string> = { file: 'document', video: 'video' };
+const VIDEO_NOTE =
+  '\n- The excerpts come from the video\'s transcript: [mm:ss] is when something is said, [square brackets] describe what is shown. ' +
+  'Talk about "the video", never "the transcript". When it helps, mention when something is said, like (at 12:34).';
 
 // Prompt tuning notes (each rule fixes a problem we actually saw):
 // - Too strict ("only state what's written") made it refuse questions like "is he a good
@@ -18,18 +25,18 @@ import type { AskPassage, ChatTurn, Lang } from './types.js';
 //   document never listed). Hence: no outside knowledge, and cite every statement.
 // - Language: the question's own language wins (someone may ask in English with the UI in
 //   Bulgarian). The UI language only decides when the question doesn't show one, e.g. "GDPR?".
-const systemPrompt = (lang: Lang) => `You answer questions about a document. You are given numbered excerpts from it.
+const systemPrompt = (lang: Lang, source: SourceKind) => `You answer questions about a ${NOUN[source]}. You are given numbered excerpts from it.
 
 Rules:
 - Base your answer on the excerpts. Do NOT add facts from outside knowledge, even if you know them.
 - You may draw reasonable conclusions from the excerpts (e.g. assess experience described in a CV), but say what they are based on.
 - Cite the excerpt(s) after each statement, like [1] or [2][3]. A statement you can't cite doesn't belong in the answer.
-- If the excerpts contain nothing relevant, say briefly that the document doesn't cover it. Don't guess.
+- If the excerpts contain nothing relevant, say briefly that the ${NOUN[source]} doesn't cover it. Don't guess.
 - Answer in the same language as the question, even if the excerpts are in another language.
   If the question's language is unclear (e.g. only a name, number or acronym), answer in ${LANGUAGE_NAMES[lang]}.
 - Be direct and concise, like a helpful chat reply. Use Markdown lists or tables only when they really help.
 - Earlier messages in the conversation are context for follow-up questions (what "it" or "that" refers to).
-  Facts in your answer must still come from the current excerpts.`;
+  Facts in your answer must still come from the current excerpts.${source === 'video' ? VIDEO_NOTE : ''}`;
 
 // --- History ----------------------------------------------------------------------
 // Every earlier turn costs tokens on every new question, so we keep only the last few,
@@ -90,11 +97,10 @@ export async function rewriteQuestion(question: string, history: ChatTurn[]): Pr
 // --- Answering --------------------------------------------------------------------
 
 /** Builds the final user message: the numbered excerpts, then the question. */
-function buildPrompt(question: string, passages: AskPassage[]): string {
-  const excerpts = passages
-    .map((p, i) => `[${i + 1}] (passage ${p.chunk + 1} of the document)\n${p.text}`)
-    .join('\n\n');
-  return `Excerpts from the document:\n\n${excerpts}\n\nQuestion: ${question}`;
+function buildPrompt(question: string, passages: AskPassage[], source: SourceKind): string {
+  const noun = NOUN[source];
+  const excerpts = passages.map((p, i) => `[${i + 1}] (passage ${p.chunk + 1} of the ${noun})\n${p.text}`).join('\n\n');
+  return `Excerpts from the ${noun}:\n\n${excerpts}\n\nQuestion: ${question}`;
 }
 
 /**
@@ -106,13 +112,14 @@ export async function answerQuestion(
   passages: AskPassage[],
   history: ChatTurn[],
   lang: Lang,
+  source: SourceKind,
   onToken: (text: string) => void,
 ): Promise<string> {
   // system → earlier turns (user/assistant pairs) → excerpts + new question
   const messages: ChatMessage[] = [
-    { role: 'system', content: systemPrompt(lang) },
+    { role: 'system', content: systemPrompt(lang, source) },
     ...historyMessages(history),
-    { role: 'user', content: buildPrompt(question, passages) },
+    { role: 'user', content: buildPrompt(question, passages, source) },
   ];
 
   const providers = [defaultProvider(), getProvider('large')].filter((p) => p !== null);

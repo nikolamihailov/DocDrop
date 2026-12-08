@@ -133,20 +133,35 @@ export async function postJson<T>(
   return (await res.json()) as T;
 }
 
-/** The retry loop shared by normal and streaming requests. Returns the successful response. */
+/** POST to an OpenAI-compatible endpoint, with the retry loop below. */
 async function postWithRetry(
   provider: Pick<LlmProvider, 'name' | 'baseUrl' | 'apiKey'>,
   path: string,
   model: string,
   body: Record<string, unknown>,
-  { maxRetries = 5, onRateLimit }: RequestOptions = {},
+  options: RequestOptions = {},
 ): Promise<Response> {
-  for (let attempt = 0; ; attempt++) {
-    const res = await fetch(`${provider.baseUrl}${path}`, {
+  const send = () =>
+    fetch(`${provider.baseUrl}${path}`, {
       method: 'POST',
       headers: headers(provider.apiKey),
       body: JSON.stringify({ model, ...body }),
     });
+  return withRetry(provider, model, send, options);
+}
+
+/**
+ * The retry loop shared by every request (OpenAI-compatible or not): `send` makes one
+ * attempt. Returns the successful response, or throws an AppError the user can read.
+ */
+export async function withRetry(
+  provider: Pick<LlmProvider, 'name'>,
+  model: string,
+  send: () => Promise<Response>,
+  { maxRetries = 5, onRateLimit }: RequestOptions = {},
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await send();
     if (res.ok) return res;
 
     const text = await res.text();

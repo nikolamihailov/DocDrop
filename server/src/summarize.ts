@@ -10,15 +10,25 @@
 import { chat, defaultProvider, getProvider, type ChatMessage, type LlmProvider } from './llm.js';
 import { chunkText } from './chunk.js';
 import { LANGUAGE_NAMES } from './languages.js';
-import type { Lang, ProgressStage } from './types.js';
+import type { Lang, ProgressStage, SourceKind } from './types.js';
 
 // The summary is written in the user's language (chosen in the UI), whatever language
 // the document is in. Models translate while summarizing without losing much quality.
-function systemPrompt(lang: Lang): string {
+//
+// For a video, the text is its transcript (youtube.ts). The instructions below still say
+// "document" (they're shared), so we tell the model how to talk about it: without this,
+// summaries of videos began with "This document…".
+function systemPrompt(lang: Lang, source: SourceKind): string {
+  const video =
+    source === 'video'
+      ? ' The text is the transcript of a video: [mm:ss] are timestamps and [square brackets] describe what is shown.' +
+        ' In your summary, call it "the video" (or the speaker, the presenter…), never "the document" or "the transcript", and leave out the timestamps.'
+      : '';
   return (
     'You are an assistant that summarizes documents. ' +
     'Be accurate and only use information present in the provided text. ' +
-    `Always write in ${LANGUAGE_NAMES[lang]}, even if the document is in another language.`
+    `Always write in ${LANGUAGE_NAMES[lang]}, even if the document is in another language.` +
+    video
   );
 }
 
@@ -103,6 +113,7 @@ type OnProgress = (progress: ProgressStage) => void;
 export async function summarizeDocument(
   text: string,
   lang: Lang,
+  source: SourceKind,
   onProgress: OnProgress = () => {},
 ): Promise<SummaryResult> {
   const primary = defaultProvider();
@@ -112,7 +123,7 @@ export async function summarizeDocument(
   // The budget comes from the WHOLE document, also when it's summarized in chunks.
   const targetWords = targetSummaryWords(countWords(text));
   const instructions = finalInstructions(targetWords, lang);
-  const system = systemPrompt(lang);
+  const system = systemPrompt(lang, source);
   console.log(`[summarize] ${countWords(text)} words -> target ~${targetWords} words`);
 
   // Each model with its own request size and patience. Few retries for Gemini: when it's
