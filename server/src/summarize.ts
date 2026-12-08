@@ -99,6 +99,26 @@ Rules:
 - No introduction or closing remarks, just the summary.`;
 }
 
+/**
+ * Remove an "Action items" section that has nothing in it.
+ *
+ * The prompt says to leave the section out when there's nothing to do, but models don't
+ * always listen: Gemini wrote "## Задачи" + "No tasks in this video". A real action-items
+ * section always has bullet points, so a section without any is dropped. Checking the
+ * output in code is more reliable than asking even harder in the prompt.
+ */
+export function dropEmptyActionItems(summary: string): string {
+  const titles = Object.values(HEADINGS).map((h) => h.actionItems.toLowerCase());
+  // Split into sections at each "## " heading (the first part is whatever comes before).
+  const sections = summary.split(/^(?=## )/m);
+  const kept = sections.filter((section) => {
+    const title = section.match(/^## +(.+)$/m)?.[1]?.trim().toLowerCase();
+    if (!title || !titles.includes(title)) return true;
+    return /^\s*([-*+]|\d+\.)\s+\S/m.test(section); // keep only if it has a list item
+  });
+  return kept.join('').trim();
+}
+
 export interface SummaryResult {
   summary: string;
   chunks: number;
@@ -144,7 +164,7 @@ export async function summarizeDocument(
 
   for (const [i, attempt] of attempts.entries()) {
     try {
-      return await summarizeWith(
+      const result = await summarizeWith(
         attempt.provider,
         text,
         attempt.chunkSize,
@@ -154,6 +174,7 @@ export async function summarizeDocument(
         onProgress,
         attempt.maxRetries,
       );
+      return { ...result, summary: dropEmptyActionItems(result.summary) };
     } catch (err) {
       const next = attempts[i + 1];
       if (!next) throw err;
