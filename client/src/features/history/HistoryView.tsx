@@ -40,7 +40,7 @@ export default function HistoryView({ onOpen, onBack }: HistoryViewProps) {
   const dates = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });
 
   return (
-    <section className="mt-10">
+    <section className="mx-auto mt-10 max-w-2xl">
       <button
         type="button"
         onClick={onBack}

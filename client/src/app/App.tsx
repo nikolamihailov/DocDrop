@@ -48,7 +48,7 @@ export default function App() {
       <Background />
 
       {/* Wider once there's a chat next to the summary. */}
-      <div className={`relative mx-auto px-4 pt-8 pb-20 sm:px-6 ${chatIndex ? 'max-w-7xl lg:pb-6' : 'max-w-2xl lg:max-w-[1200px]'}`}>
+      <div className={`relative mx-auto px-4 pt-8 pb-20 sm:px-6 ${chatIndex ? 'max-w-7xl lg:pb-6' : 'max-w-2xl'}`}>
         <Header menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} onHome={() => goSummarize(null)} />
 
         <NavMenu
