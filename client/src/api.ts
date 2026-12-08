@@ -10,6 +10,7 @@ import type {
   HealthResponse,
   Lang,
   ProgressStage,
+  SourceKind,
   SummarizeEvent,
   SummarizeRequest,
   SummarizeResponse,
@@ -63,18 +64,24 @@ function readAsBase64(file: File): Promise<string> {
   });
 }
 
+/** What to summarize: an uploaded file, or a YouTube link. */
+export type SummarySource = { kind: 'file'; file: File } | { kind: 'video'; url: string };
+
 /**
- * Upload a file and wait for its summary, calling `onProgress` as the server reports
- * what it's doing. The server streams NDJSON: one JSON event per line.
+ * Send a file or a video link and wait for its summary, calling `onProgress` as the
+ * server reports what it's doing. The server streams NDJSON: one JSON event per line.
  */
-export async function summarizeFile(
-  file: File,
+export async function summarize(
+  source: SummarySource,
   lang: Lang,
   onProgress: (progress: ProgressStage) => void,
 ): Promise<SummarizeResponse> {
-  // We send the file as base64 inside JSON instead of a binary multipart upload:
+  // We send a file as base64 inside JSON instead of a binary multipart upload:
   // Vercel rejects binary request bodies over ~1 MB, but lets text through.
-  const body: SummarizeRequest = { fileName: file.name, data: await readAsBase64(file), lang };
+  const body: SummarizeRequest =
+    source.kind === 'file'
+      ? { fileName: source.file.name, data: await readAsBase64(source.file), lang }
+      : { youtubeUrl: source.url, lang };
   const res = await fetch('/api/summarize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -133,9 +140,10 @@ export async function askQuestion(
   passages: AskPassage[],
   history: ChatTurn[],
   lang: Lang,
+  source: SourceKind,
   onToken: (text: string) => void,
 ): Promise<string> {
-  const body: AskRequest = { question, passages, history, lang };
+  const body: AskRequest = { question, passages, history, lang, source };
   const res = await fetch('/api/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

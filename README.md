@@ -109,17 +109,25 @@ After summarizing, open the browser console and type `docdropIndex` to explore t
 
 **Next steps:** keeping documents and chats across reloads (IndexedDB), several documents at once, and later a vector database (pgvector, sqlite-vec) plus better retrieval (chunking by headings, hybrid keyword + vector search, reranking).
 
+## YouTube videos
+
+On the start screen (or in the ☰ menu), choose **A YouTube video** and paste a link. Gemini watches the video (picture and sound, so it works without captions too) and writes a timestamped transcript. From there it's the normal pipeline: summary in your language, and the chat searches the transcript, so sources point at `[mm:ss]` moments.
+
+- [server/src/youtube.ts](server/src/youtube.ts): parsing links, the video title (YouTube's public oEmbed), and the Gemini call. That call uses Gemini's **own** API (`generateContent` with `file_data`), because the OpenAI-compatible API can't take a video link. It reuses the same key and retry loop (`withRetry` in llm.ts).
+- It needs `LARGE_LLM_*` to be Gemini (optionally `VIDEO_MODEL`), and only works for public videos.
+- A video costs tokens per second, so long videos can hit free-tier limits. `MEDIA_RESOLUTION_LOW` makes it about 3× cheaper.
+
 ## Languages (English / Bulgarian)
 
 The **EN | BG** switch in the header changes the whole app. On the first visit, the browser's language decides; after that, the choice is remembered (`localStorage`).
 
 | What | How it's translated | Where |
 |---|---|---|
-| UI text | One JSON file per language: nested keys, `{placeholders}`, `_one`/`_other` plurals (the i18next format). A ~100-line `t()` reads them, no library | [client/src/locales/](client/src/locales/), [client/src/i18n.tsx](client/src/i18n.tsx) |
+| UI text | One JSON file per language: nested keys, `{placeholders}`, `_one`/`_other` plurals, `_video` context variants (the i18next format). A ~100-line `t()` reads them, no library | [client/src/locales/](client/src/locales/), [client/src/i18n.tsx](client/src/i18n.tsx) |
 | Errors | The server sends a `code` + `params` next to the English text; the browser shows `errors.<code>` from the locale file | [server/src/errors.ts](server/src/errors.ts) |
 | Summary | Written in the UI language, whatever the document's language (`lang` in the request; headings given per language) | [server/src/summarize.ts](server/src/summarize.ts) |
 | Chat answers | In the question's language; the UI language only when that's unclear | [server/src/answer.ts](server/src/answer.ts) |
-| Switching after upload | The summary offers a one-call translation (`/api/translate`) instead of summarizing again; each version is kept, so switching back is instant | [server/src/translate.ts](server/src/translate.ts), [SummaryCard.tsx](client/src/components/SummaryCard.tsx) |
+| Switching after upload | The summary is translated automatically with one call (`/api/translate`) instead of summarizing again; each version is kept, so switching back is instant | [server/src/translate.ts](server/src/translate.ts), [SummaryCard.tsx](client/src/components/SummaryCard.tsx) |
 
 **Safety nets.** `en.json` is the source of truth, and the keys of `t()` are typed from it:
 - A typo'd key is a TypeScript error.

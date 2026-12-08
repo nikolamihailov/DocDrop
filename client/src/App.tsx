@@ -1,13 +1,17 @@
-import { useEffect, useState } from 'react';
-import { CircleAlert, FileText, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeftRight, CircleAlert, FileText, Menu, Sparkles } from 'lucide-react';
 import Dropzone, { ACCEPTED_EXTENSIONS, MAX_FILE_BYTES } from './components/Dropzone';
 import SummaryCard, { SummarySkeleton } from './components/SummaryCard';
 import ProgressCard, { shortModel } from './components/ProgressCard';
 import ChatPanel from './components/ChatPanel';
-import { getHealth, summarizeFile } from './api';
+import LinkInput from './components/LinkInput';
+import NavMenu from './components/NavMenu';
+import SourceChoice, { SOURCE_OPTIONS } from './components/SourceChoice';
+import { getHealth, summarize, type SummarySource } from './api';
+import { parseYouTubeId } from './youtube';
 import { CodedError, errorText, useLang } from './i18n';
 import { loadIndex, type LoadedIndex } from './rag';
-import { LANGS, type ProgressStage, type SummarizeResponse } from './types';
+import { LANGS, type ProgressStage, type SourceKind, type SummarizeResponse } from './types';
 
 // A "discriminated union": `status` tells TypeScript which other fields exist.
 // e.g. `result` is only accessible when status === 'success'.
@@ -24,9 +28,29 @@ type Backend = string[] | false | null;
 
 export default function App() {
   const { lang, t } = useLang();
+  // Two ways in: a document or a YouTube video. null = not chosen yet (the start screen).
+  const [mode, setMode] = useState<SourceKind | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [link, setLink] = useState('');
   const [state, setState] = useState<RequestState>({ status: 'idle' });
+  const source: SummarySource | null =
+    mode === 'file' && file
+      ? { kind: 'file', file }
+      : mode === 'video' && parseYouTubeId(link)
+        ? { kind: 'video', url: link.trim() }
+        : null;
   const [backend, setBackend] = useState<Backend>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+
+  /** Pick a way in (start screen, "Change", or the menu): starts fresh. */
+  function chooseMode(next: SourceKind | null) {
+    if (state.status === 'loading') return;
+    setMode(next);
+    setFile(null);
+    setLink('');
+    setState({ status: 'idle' });
+  }
 
   useEffect(() => {
     getHealth()
@@ -47,11 +71,18 @@ export default function App() {
     setState({ status: 'idle' });
   }
 
+  function handleLinkChange(next: string) {
+    setLink(next);
+    // Point out a wrong link only once it's clearly meant to be one.
+    const looksDone = /^https?:\/\/\S+$/.test(next.trim());
+    setState(looksDone && !parseYouTubeId(next) ? { status: 'error', error: new CodedError('invalidYouTubeUrl') } : { status: 'idle' });
+  }
+
   async function handleSummarize() {
-    if (!file) return;
+    if (!source) return;
     setState({ status: 'loading', progress: null });
     try {
-      const result = await summarizeFile(file, lang, (progress) => setState({ status: 'loading', progress }));
+      const result = await summarize(source, lang, (progress) => setState({ status: 'loading', progress }));
       const index = result.index ? loadIndex(result.index) : null;
       setState({ status: 'success', result, index });
 
@@ -85,14 +116,32 @@ export default function App() {
       {/* One column while uploading; two columns (document | chat) on big screens once there's a chat. */}
       <div className={`relative mx-auto px-4 pt-8 pb-20 sm:px-6 ${chatIndex ? 'max-w-7xl lg:pb-6' : 'max-w-2xl'}`}>
         <nav className="flex items-center justify-between gap-4">
-          <div className="flex shrink-0 items-center gap-2.5">
-            <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-orange-600 text-white shadow-lg shadow-brand-500/30">
-              <FileText className="size-5" />
-            </div>
-            <span className="text-lg font-semibold tracking-tight">DocDrop</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label={t('menu.open')}
+              aria-expanded={menuOpen}
+              className="-ml-2 grid size-10 place-items-center rounded-xl text-zinc-600 transition hover:bg-zinc-900/5 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <Menu className="size-6" />
+            </button>
+            {/* The logo goes back to the start screen. */}
+            <button
+              type="button"
+              onClick={() => chooseMode(null)}
+              className="flex items-center gap-2.5 rounded-xl"
+            >
+              <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-orange-600 text-white shadow-lg shadow-brand-500/30">
+                <FileText className="size-5" />
+              </span>
+              <span className="text-lg font-semibold tracking-tight">DocDrop</span>
+            </button>
           </div>
           <LanguageToggle />
         </nav>
+
+        <NavMenu open={menuOpen} onClose={closeMenu} current={mode} onChoose={chooseMode} disabled={loading} />
 
         {/* The big title only while there's nothing to show yet: afterwards it's just scrolling. */}
         {state.status !== 'success' ? (
@@ -120,18 +169,29 @@ export default function App() {
           {/* Left (or only) column: upload + summary */}
           <div className={`min-w-0 space-y-4 ${chatIndex ? 'lg:flex lg:min-h-0 lg:flex-col' : ''}`}>
             <div className="shrink-0 space-y-4">
-              <Dropzone file={file} onFileChange={handleFileChange} disabled={loading} />
+              {mode === null ? (
+                <SourceChoice onChoose={chooseMode} />
+              ) : (
+                <>
+                  <ModeHeader mode={mode} onChange={() => chooseMode(null)} disabled={loading} />
+                  {mode === 'file' ? (
+                    <Dropzone file={file} onFileChange={handleFileChange} disabled={loading} />
+                  ) : (
+                    <LinkInput value={link} onChange={handleLinkChange} onSubmit={handleSummarize} disabled={loading} />
+                  )}
 
-              <button
-                type="button"
-                onClick={handleSummarize}
-                disabled={!file || loading}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 py-3 font-medium text-white shadow-lg shadow-brand-600/25 transition hover:bg-brand-500 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
-              >
-                {/* No spinner here: while loading, the progress card below shows what's happening. */}
-                <Sparkles className="size-5" />
-                {loading ? t('upload.summarizing') : t('upload.summarize')}
-              </button>
+                  <button
+                    type="button"
+                    onClick={handleSummarize}
+                    disabled={!source || loading}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 py-3 font-medium text-white shadow-lg shadow-brand-600/25 transition hover:bg-brand-500 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+                  >
+                    {/* No spinner here: while loading, the progress card below shows what's happening. */}
+                    <Sparkles className="size-5" />
+                    {loading ? t('upload.summarizing') : t('upload.summarize')}
+                  </button>
+                </>
+              )}
 
               {state.status === 'error' && (
                 <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
@@ -158,11 +218,36 @@ export default function App() {
           {/* Right column: the chat, exactly as tall as the left column */}
           {chatIndex && (
             <div className="min-w-0 lg:h-full lg:min-h-0">
-              <ChatPanel key={state.status === 'success' ? state.result.fileName : ''} index={chatIndex} />
+              {state.status === 'success' && (
+                <ChatPanel key={state.result.fileName} index={chatIndex} source={state.result.source} />
+              )}
             </div>
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Above the input: which way in was chosen, with a button to go back to the choice. */
+function ModeHeader({ mode, onChange, disabled }: { mode: SourceKind; onChange: () => void; disabled: boolean }) {
+  const { t } = useLang();
+  const { icon: Icon, title } = SOURCE_OPTIONS.find((o) => o.kind === mode)!;
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <p className="flex items-center gap-2 font-medium text-zinc-700 dark:text-zinc-200">
+        <Icon className="size-5 text-brand-500" />
+        {t(title)}
+      </p>
+      <button
+        type="button"
+        onClick={onChange}
+        disabled={disabled}
+        className="flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-zinc-500 transition hover:bg-zinc-900/5 hover:text-zinc-800 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
+      >
+        <ArrowLeftRight className="size-4" />
+        {t('choose.change')}
+      </button>
     </div>
   );
 }

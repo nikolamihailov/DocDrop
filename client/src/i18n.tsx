@@ -5,6 +5,8 @@
 //   placeholders    "Summarizing part {part} of {total}…"       → t('progress.summarizingPart', { part: 2, total: 5 })
 //   plurals         "chunks_one": "{count} chunk",
 //                   "chunks_other": "{count} chunks"            → t('summary.chunks', { count: 3 })
+//   context         "title": "Chat about this document",
+//                   "title_video": "Chat about this video"      → t('chat.title', { context: 'video' })
 //
 // en.json is the source: its keys are the type of `t()`, so a typo in a key is a
 // TypeScript error, and so is a key missing from another language's file.
@@ -50,12 +52,19 @@ function lookup(messages: Messages, path: string): string | undefined {
  */
 function findText(lang: Lang, key: string, params: ErrorParams): string | undefined {
   const messages = LOCALES[lang];
-  if (typeof params.count === 'number') {
-    const form = new Intl.PluralRules(lang).select(params.count);
-    // A key without plural forms (e.g. "~{count} tokens") is used as it is.
-    return lookup(messages, `${key}_${form}`) ?? lookup(messages, `${key}_other`) ?? lookup(messages, key);
+  // With a `context`, "chat.title_video" wins over "chat.title" (i18next calls this context).
+  const bases = typeof params.context === 'string' ? [`${key}_${params.context}`, key] : [key];
+  for (const base of bases) {
+    const text =
+      typeof params.count === 'number'
+        ? // A key without plural forms (e.g. "~{count} tokens") is used as it is.
+          (lookup(messages, `${base}_${new Intl.PluralRules(lang).select(params.count)}`) ??
+          lookup(messages, `${base}_other`) ??
+          lookup(messages, base))
+        : lookup(messages, base);
+    if (text !== undefined) return text;
   }
-  return lookup(messages, key);
+  return undefined;
 }
 
 /** Replace {name} with params.name. Numbers are formatted for the language (1,234.5 vs 1 234,5). */

@@ -4,25 +4,44 @@
     "en": "English",
     "bg": "Bulgarian"
   },
+  "menu": {
+    "open": "Open menu",
+    "close": "Close menu",
+    "summarize": "Summarize",
+    "fileHint": "PDF, Word, text",
+    "videoHint": "Paste a link"
+  },
   "header": {
     "connecting": "Connecting…",
     "backendOffline": "Backend offline",
     "noModel": "no model set",
     "heroTitle": "Understand any document",
     "heroHighlight": "in seconds",
-    "heroText": "Upload a PDF, Word document or text file to get a structured summary, then ask questions and get answers with sources from the document."
+    "heroText": "Get a structured summary of a document or a YouTube video, then ask questions and get answers with sources."
+  },
+  "choose": {
+    "title": "What do you want to summarize?",
+    "fileTitle": "A document",
+    "fileText": "Upload a PDF, Word, TXT or Markdown file, up to 3 MB.",
+    "videoTitle": "A YouTube video",
+    "videoText": "Paste a link to a public video. AI watches it for you.",
+    "change": "Change"
   },
   "upload": {
     "dropTitle": "Drop your document here or",
     "dropBrowse": "browse",
     "dropHint": "PDF, DOCX, TXT or MD · up to 3 MB",
     "removeFile": "Remove file",
+    "linkPlaceholder": "https://www.youtube.com/watch?v=…",
+    "linkLabel": "YouTube link",
+    "clearLink": "Clear link",
     "summarize": "Summarize",
     "summarizing": "Summarizing…"
   },
   "progress": {
     "uploading": "Uploading…",
     "reading": "Reading the document…",
+    "watching": "{model} is watching the video… (longer videos take a minute or more)",
     "summarizingWith": "Summarizing with {model}…",
     "summarizingPart": "Summarizing part {part} of {total}…",
     "combining": "Combining the parts into one summary…",
@@ -43,17 +62,20 @@
     "passagesIndexed_one": "{count} passage indexed for Q&A",
     "passagesIndexed_other": "{count} passages indexed for Q&A",
     "qaUnavailable": "Q&A unavailable",
-    "inOtherLanguage": "This summary is in {language}.",
-    "translateTo": "Translate to {language}",
-    "translating": "Translating…"
+    "translatingTo": "Translating the summary into {language}…",
+    "translateFailed": "Could not translate the summary: {error}",
+    "retry": "Try again"
   },
   "chat": {
     "title": "Chat about this document",
+    "title_video": "Chat about this video",
     "newChat": "New chat",
     "newChatTitle": "Start a new chat",
     "intro": "Ask anything about the document. Answers are based only on its content, with sources.",
+    "intro_video": "Ask anything about the video. Answers are based only on what is said and shown in it, with sources.",
     "suggestions": {
       "about": "What is this document about?",
+      "about_video": "What is this video about?",
       "important": "What are the most important points?",
       "todo": "Is there anything I need to do?"
     },
@@ -62,11 +84,15 @@
     "send": "Send",
     "thinking": "Thinking",
     "basedOnWholeDocument": "Based on the whole document",
+    "basedOnWholeDocument_video": "Based on the whole video",
     "sources_one": "{count} source",
     "sources_other": "{count} sources",
     "allPassagesSent_one": "The document is short, so its only passage was sent.",
     "allPassagesSent_other": "The document is short, so all {count} passages were sent.",
-    "searchedFor": "Searched for \"{query}\": the {count} closest of {total} passages (similarity score on the right)."
+    "allPassagesSent_video_one": "The video is short, so its whole transcript was sent.",
+    "allPassagesSent_video_other": "The video is short, so all {count} passages of its transcript were sent.",
+    "searchedFor": "Searched for \"{query}\": the {count} closest of {total} passages (similarity score on the right).",
+    "searchedFor_video": "Searched for \"{query}\": the {count} closest of {total} passages of the transcript (similarity score on the right)."
   },
   "errors": {
     "fileTooLarge": "File is too large. The maximum size is 3 MB.",
@@ -82,6 +108,9 @@
     "requestFailed": "Request to {model} failed ({status}).",
     "qaNotConfigured": "Q&A is not configured on the server.",
     "indexModelMismatch": "This document was indexed with a different embedding model. Please upload it again.",
+    "invalidYouTubeUrl": "This is not a YouTube video link.",
+    "videoUnavailable": "Gemini could not open this video. It may be private, age-restricted or too long.",
+    "videoNotConfigured": "Videos need a Gemini model on the server (LARGE_LLM_* in .env).",
     "timeout": "The server took too long to answer. Try a shorter document.",
     "backendDown": "Server returned no data. Is the backend running? (cd server && npm run dev)",
     "serverError": "Server error (HTTP {status}). Please try again.",

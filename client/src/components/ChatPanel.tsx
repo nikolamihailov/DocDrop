@@ -5,10 +5,12 @@ import { ArrowUp, ChevronDown, CircleAlert, FileText, MessagesSquare, RotateCcw 
 import { askQuestion, embedQuery } from '../api';
 import { errorText, useLang } from '../i18n';
 import { search, type LoadedIndex, type SearchHit } from '../rag';
-import type { ChatTurn } from '../types';
+import type { ChatTurn, SourceKind } from '../types';
 
 interface ChatPanelProps {
   index: LoadedIndex;
+  /** Document or video: changes the wording ("this video") and the answer prompt. */
+  source: SourceKind;
 }
 
 // --- Retrieval strategy -------------------------------------------------------------
@@ -41,7 +43,7 @@ interface Turn {
  *   1. pick the passages: the whole document if it's small, otherwise search (rag.ts)
  *   2. send question + passages + earlier turns to the LLM, stream back the answer
  */
-export default function ChatPanel({ index }: ChatPanelProps) {
+export default function ChatPanel({ index, source }: ChatPanelProps) {
   const { lang, t } = useLang();
   const [input, setInput] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -95,6 +97,7 @@ export default function ChatPanel({ index }: ChatPanelProps) {
         sources.map(({ chunk, text }) => ({ chunk, text })),
         history,
         lang,
+        source,
         (token) => updateTurn(i, (turn) => ({ answer: turn.answer + token })),
       );
       updateTurn(i, () => ({ status: 'done' }));
@@ -113,7 +116,7 @@ export default function ChatPanel({ index }: ChatPanelProps) {
       <header className="flex items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3 dark:border-white/10">
         <p className="flex items-center gap-2 text-sm font-semibold">
           <MessagesSquare className="size-4 text-brand-500" />
-          {t('chat.title')}
+          {t('chat.title', { context: source })}
         </p>
         {turns.length > 0 && (
           <button
@@ -134,10 +137,10 @@ export default function ChatPanel({ index }: ChatPanelProps) {
         {turns.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-4 py-6 text-center">
             <p className="max-w-xs text-sm text-zinc-500 dark:text-zinc-400">
-              {t('chat.intro')}
+              {t('chat.intro', { context: source })}
             </p>
             <div className="flex flex-wrap justify-center gap-2">
-              {SUGGESTIONS.map((key) => t(`chat.suggestions.${key}`)).map((s) => (
+              {SUGGESTIONS.map((key) => t(`chat.suggestions.${key}`, { context: source })).map((s) => (
                 <button
                   key={s}
                   type="button"
@@ -152,7 +155,7 @@ export default function ChatPanel({ index }: ChatPanelProps) {
         )}
 
         {turns.map((turn, t) => (
-          <Message key={t} turn={turn} total={index.chunks.length} />
+          <Message key={t} turn={turn} total={index.chunks.length} source={source} />
         ))}
       </div>
 
@@ -177,7 +180,7 @@ export default function ChatPanel({ index }: ChatPanelProps) {
   );
 }
 
-function Message({ turn, total }: { turn: Turn; total: number }) {
+function Message({ turn, total, source }: { turn: Turn; total: number; source: SourceKind }) {
   const { t } = useLang();
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [openSource, setOpenSource] = useState<number | null>(null);
@@ -253,7 +256,7 @@ function Message({ turn, total }: { turn: Turn; total: number }) {
                 className="flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
               >
                 <FileText className="size-3.5" />
-                {turn.searchQuery === null ? t('chat.basedOnWholeDocument') : t('chat.sources', { count: turn.sources.length })}
+                {turn.searchQuery === null ? t('chat.basedOnWholeDocument', { context: source }) : t('chat.sources', { count: turn.sources.length })}
                 <ChevronDown className={`size-3.5 transition ${sourcesOpen ? 'rotate-180' : ''}`} />
               </button>
 
@@ -262,8 +265,8 @@ function Message({ turn, total }: { turn: Turn; total: number }) {
                   {/* How the passages were chosen: useful to understand an answer */}
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     {turn.searchQuery === null
-                      ? t('chat.allPassagesSent', { count: total })
-                      : t('chat.searchedFor', { query: turn.searchQuery, count: turn.sources.length, total })}
+                      ? t('chat.allPassagesSent', { count: total, context: source })
+                      : t('chat.searchedFor', { query: turn.searchQuery, count: turn.sources.length, total, context: source })}
                   </p>
                   {turn.sources.map((hit, i) => (
                     <SourceRow

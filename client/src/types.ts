@@ -1,5 +1,8 @@
 // Copy of server/src/types.ts: keep the two in sync when you change the API.
 
+/** What was summarized: an uploaded document, or a YouTube video (via its transcript). */
+export type SourceKind = 'file' | 'video';
+
 /** Languages the app speaks. The UI, the summary and chat answers follow the chosen one. */
 export type Lang = 'en' | 'bg';
 export const LANGS: Lang[] = ['en', 'bg'];
@@ -22,6 +25,9 @@ export type ErrorCode =
   | 'requestFailed' // model, status
   | 'qaNotConfigured'
   | 'indexModelMismatch'
+  | 'invalidYouTubeUrl'
+  | 'videoUnavailable'
+  | 'videoNotConfigured'
   // Only the browser produces these:
   | 'timeout'
   | 'backendDown'
@@ -31,13 +37,14 @@ export type ErrorCode =
 
 export type ErrorParams = Record<string, string | number>;
 
-/** Body of POST /api/summarize. `data` is the file's bytes, base64-encoded. */
-export interface SummarizeRequest {
-  fileName: string;
-  data: string;
-  /** Language to write the summary in. */
-  lang: Lang;
-}
+/**
+ * Body of POST /api/summarize: a file, or a YouTube link. `lang`: language to write the summary in.
+ * For a file, `data` is its bytes, base64-encoded.
+ */
+export type SummarizeRequest = { lang: Lang } & (
+  | { fileName: string; data: string }
+  | { youtubeUrl: string }
+);
 
 export interface SummaryStats {
   characters: number;
@@ -65,7 +72,11 @@ export interface DocumentIndex {
 }
 
 export interface SummarizeResponse {
+  /** The file's name, or the video's title. */
   fileName: string;
+  source: SourceKind;
+  /** For a video: its link. */
+  sourceUrl?: string;
   summary: string;
   /** Language the summary is written in. */
   lang: Lang;
@@ -78,6 +89,7 @@ export interface SummarizeResponse {
 /** What the server is doing right now, streamed to the client while it works. */
 export type ProgressStage =
   | { stage: 'extracting' }
+  | { stage: 'watching'; model: string } // a video: Gemini is watching it to write a transcript
   | { stage: 'summarizing'; part: number; total: number; model: string }
   | { stage: 'combining' }
   | { stage: 'fallback'; model: string } // the long-document model failed, using this one instead
@@ -129,6 +141,8 @@ export interface AskRequest {
   history?: ChatTurn[];
   /** The UI language: used when the question's own language is unclear. */
   lang: Lang;
+  /** A video's passages come from its transcript: the answer then talks about "the video". */
+  source?: SourceKind;
 }
 
 /**

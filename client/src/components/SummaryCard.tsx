@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Check, ChevronDown, CircleAlert, Copy, Languages, LoaderCircle, Search } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, Copy, LoaderCircle, RotateCcw, Search } from 'lucide-react';
 import { toError, translateSummary } from '../api';
 import { errorText, useLang } from '../i18n';
 import type { Lang, SummarizeResponse } from '../types';
@@ -26,23 +26,29 @@ export default function SummaryCard({ result, fill = false }: SummaryCardProps) 
   // The summary in every language we have it in: the original, plus translations made
   // after switching language. Switching back and forth then costs nothing.
   const [versions, setVersions] = useState<Partial<Record<Lang, string>>>({ [result.lang]: result.summary });
-  const [translating, setTranslating] = useState(false);
-  const [translateError, setTranslateError] = useState<unknown>(null);
+  // Translation errors, per language. No entry + no version = translating right now.
+  const [failed, setFailed] = useState<Partial<Record<Lang, unknown>>>({});
   const summary = versions[lang] ?? result.summary;
-  const needsTranslation = !versions[lang];
+  const translating = !versions[lang] && !(lang in failed);
 
-  async function translate() {
+  // Switching the UI language translates the summary automatically (one quick call,
+  // server/src/translate.ts). `started` remembers which languages were already requested:
+  // effects can run twice (React's StrictMode does that on purpose in development), and
+  // each language should cost only one call.
+  const started = useRef(new Set<Lang>());
+  useEffect(() => {
+    if (versions[lang] || started.current.has(lang)) return;
+    started.current.add(lang);
     const target = lang; // the user may switch again while we wait
-    setTranslating(true);
-    setTranslateError(null);
-    try {
-      const { text } = await translateSummary(result.summary, target);
-      setVersions((v) => ({ ...v, [target]: text }));
-    } catch (err) {
-      setTranslateError(err);
-    } finally {
-      setTranslating(false);
-    }
+    translateSummary(result.summary, target).then(
+      ({ text }) => setVersions((v) => ({ ...v, [target]: text })),
+      (err: unknown) => setFailed((f) => ({ ...f, [target]: err })),
+    );
+  }, [lang, versions, result.summary]);
+
+  function retry() {
+    started.current.delete(lang);
+    setFailed(({ [lang]: _dropped, ...rest }) => rest); // re-runs the effect above
   }
 
   async function copy() {
@@ -67,7 +73,16 @@ export default function SummaryCard({ result, fill = false }: SummaryCardProps) 
       >
         <div className="min-w-0">
           <p className="text-xs font-semibold tracking-wider text-brand-600 uppercase dark:text-brand-400">{t('summary.title')}</p>
-          <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">{result.fileName}</p>
+          <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">
+            {/* A video's title links back to it. */}
+            {result.sourceUrl ? (
+              <a href={result.sourceUrl} target="_blank" rel="noreferrer" className="hover:text-brand-600 hover:underline dark:hover:text-brand-400">
+                {result.fileName}
+              </a>
+            ) : (
+              result.fileName
+            )}
+          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
@@ -90,33 +105,39 @@ export default function SummaryCard({ result, fill = false }: SummaryCardProps) 
         </div>
       </header>
 
-      {/* The UI language changed after the summary was made: offer a translation. */}
-      {needsTranslation && (
+      {/* The UI language changed after the summary was made: it's being translated. */}
+      {!versions[lang] && (
         <div
-          className={`shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-zinc-200 bg-brand-50/60 px-6 py-2.5 text-sm dark:border-white/10 dark:bg-brand-500/10 ${collapsed ? 'hidden lg:flex' : 'flex'}`}
+          role="status"
+          className={`shrink-0 items-center gap-2 border-b border-zinc-200 px-6 py-2.5 text-sm dark:border-white/10 ${collapsed ? 'hidden lg:flex' : 'flex'} ${
+            translating ? 'bg-brand-50/60 text-zinc-600 dark:bg-brand-500/10 dark:text-zinc-300' : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300'
+          }`}
         >
-          <p className="text-zinc-600 dark:text-zinc-300">{t('summary.inOtherLanguage', { language: t(`language.${result.lang}`) })}</p>
-          <button
-            type="button"
-            onClick={translate}
-            disabled={translating}
-            className="flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1 text-sm font-medium text-white transition hover:bg-brand-500 disabled:opacity-60"
-          >
-            {translating ? <LoaderCircle className="size-4 animate-spin" /> : <Languages className="size-4" />}
-            {translating ? t('summary.translating') : t('summary.translateTo', { language: t(`language.${lang}`) })}
-          </button>
-          {translateError !== null && (
-            <p className="flex w-full items-start gap-1.5 text-red-600 dark:text-red-300">
-              <CircleAlert className="mt-0.5 size-4 shrink-0" />
-              {errorText(t, translateError)}
-            </p>
+          {translating ? (
+            <>
+              <LoaderCircle className="size-4 shrink-0 animate-spin text-brand-500" />
+              {t('summary.translatingTo', { language: t(`language.${lang}`) })}
+            </>
+          ) : (
+            <>
+              <CircleAlert className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">{t('summary.translateFailed', { error: errorText(t, failed[lang]) })}</span>
+              <button
+                type="button"
+                onClick={retry}
+                className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 font-medium hover:bg-red-100 dark:hover:bg-red-500/20"
+              >
+                <RotateCcw className="size-3.5" />
+                {t('summary.retry')}
+              </button>
+            </>
           )}
         </div>
       )}
 
       {/* `prose` (typography plugin) styles the Markdown the model returns. */}
       <div
-        className={`prose prose-zinc dark:prose-invert prose-headings:font-semibold prose-headings:tracking-tight prose-h2:mt-6 prose-h2:mb-2 prose-h2:text-lg first:prose-h2:mt-0 prose-li:my-1 prose-li:marker:text-brand-500 max-w-none px-6 py-5 ${fill ? 'lg:prose-sm lg:prose-h2:text-base lg:min-h-0 lg:flex-1 lg:overflow-y-auto' : ''} ${collapsed ? 'hidden lg:block' : ''}`}
+        className={`prose prose-zinc dark:prose-invert prose-headings:font-semibold prose-headings:tracking-tight prose-h2:mt-6 prose-h2:mb-2 prose-h2:text-lg first:prose-h2:mt-0 prose-li:my-1 prose-li:marker:text-brand-500 max-w-none px-6 py-5 transition-opacity ${translating ? 'opacity-50' : ''} ${fill ? 'lg:prose-sm lg:prose-h2:text-base lg:min-h-0 lg:flex-1 lg:overflow-y-auto' : ''} ${collapsed ? 'hidden lg:block' : ''}`}
       >
         {/* remark-gfm adds GitHub-flavored Markdown: tables, strikethrough, task lists */}
         <Markdown remarkPlugins={[remarkGfm]}>{summary}</Markdown>

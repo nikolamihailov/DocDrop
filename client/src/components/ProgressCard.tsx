@@ -18,6 +18,8 @@ function describe(t: TranslateFn, progress: ProgressStage | null): { label: stri
   switch (progress.stage) {
     case 'extracting':
       return { label: t('progress.reading'), percent: 8 };
+    case 'watching':
+      return { label: t('progress.watching', { model: shortModel(progress.model) }), percent: 15 };
     case 'summarizing':
       return progress.total === 1
         ? { label: t('progress.summarizingWith', { model: shortModel(progress.model) }), percent: 40 }
