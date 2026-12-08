@@ -1,8 +1,8 @@
 // The database: Postgres on Neon (added to the Vercel project from its Marketplace,
 // which puts DATABASE_URL in the project's environment variables).
 //
-// It holds the accounts (Better Auth's tables, see auth.ts) and the summary history
-// (history.ts). Everything else works without it: when DATABASE_URL isn't set,
+// It holds the accounts (Better Auth's tables, see services/auth.ts) and the summary history
+// (services/history.ts). Everything else works without it: when DATABASE_URL isn't set,
 // accounts and history are simply switched off.
 import pg from 'pg';
 

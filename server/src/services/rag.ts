@@ -4,10 +4,10 @@
 //
 // The index goes to the browser, which keeps it. Later, a question is embedded the
 // same way and compared with every chunk vector to find the chunks that answer it.
-import { chunkText } from './chunk.js';
-import { embed, embeddingConfig } from './embeddings.js';
-import { AppError, UserError } from './errors.js';
-import type { DocumentIndex } from './types.js';
+import { chunkText } from '../documents/chunk.js';
+import { embed, embeddingConfig } from '../ai/embeddings.js';
+import { AppError, UserError } from '../lib/errors.js';
+import type { DocumentIndex } from '../types/api.js';
 
 // Much smaller chunks than for summarizing (12,000): a chunk should be about ONE topic,
 // so its vector is precise and a search hit points at a specific passage. ~1,500

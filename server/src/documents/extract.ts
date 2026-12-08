@@ -3,7 +3,7 @@
 import path from 'node:path';
 import mammoth from 'mammoth';
 import { extractText, getDocumentProxy } from 'unpdf';
-import { UserError } from './errors.js';
+import { UserError } from '../lib/errors.js';
 
 export const SUPPORTED_EXTENSIONS = ['.pdf', '.docx', '.txt', '.md'];
 

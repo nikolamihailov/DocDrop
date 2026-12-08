@@ -5,10 +5,10 @@
 //
 // Gemini can read a public YouTube video straight from its URL: picture and sound, so it
 // also works for videos without captions. That's a feature of Gemini's OWN API
-// (generateContent), not of the OpenAI-compatible one llm.ts uses for everything else,
+// (generateContent), not of the OpenAI-compatible one ai/llm.ts uses for everything else,
 // so this file makes one request of a different shape. Same key, same retry logic.
-import { AppError, UserError } from './errors.js';
-import { getProvider, withRetry, type LlmProvider } from './llm.js';
+import { AppError, UserError } from '../lib/errors.js';
+import { getProvider, withRetry, type LlmProvider } from '../ai/llm.js';
 
 export const INVALID_URL_MESSAGE = 'This is not a YouTube video link.';
 

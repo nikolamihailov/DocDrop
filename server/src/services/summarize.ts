@@ -1,16 +1,16 @@
 // Step 3: ask the LLM for a summary.
 //
-// Which model? (see llm.ts)
+// Which model? (see ai/llm.ts)
 // - The document fits in one call of the default model (Groq): use it, it's fastest.
 // - It doesn't, and a "large" model (Gemini) is configured: send the whole document
 //   to Gemini in one call; its context window is huge.
 // - Otherwise, or if Gemini fails: "map-reduce" with the default model: summarize
 //   each chunk (map), then summarize those summaries into one (reduce). This works for
 //   any length, but costs one call per chunk, which is slow on free-tier rate limits.
-import { chat, defaultProvider, getProvider, type ChatMessage, type LlmProvider } from './llm.js';
-import { chunkText } from './chunk.js';
-import { LANGUAGE_NAMES, prefersLargeModel } from './languages.js';
-import type { Lang, ProgressStage, SourceKind } from './types.js';
+import { chat, defaultProvider, getProvider, type ChatMessage, type LlmProvider } from '../ai/llm.js';
+import { chunkText } from '../documents/chunk.js';
+import { LANGUAGE_NAMES, prefersLargeModel } from '../ai/languages.js';
+import type { Lang, ProgressStage, SourceKind } from '../types/api.js';
 
 // The summary is written in the user's language (chosen in the UI), whatever language
 // the document is in. Models translate while summarizing without losing much quality.
@@ -159,7 +159,7 @@ export async function summarizeDocument(
   // Preferred model first, the other one as a backup (in both directions: Groq also has
   // a DAILY token limit, and then Gemini can take over the short documents too).
   // The large model goes first for long documents, and for languages the small model
-  // writes poorly (Bulgarian: see languages.ts).
+  // writes poorly (Bulgarian: see ai/languages.ts).
   const preferLarge = text.length > chunkSize || prefersLargeModel(lang);
   const attempts = !largeAttempt ? [primaryAttempt] : preferLarge ? [largeAttempt, primaryAttempt] : [primaryAttempt, largeAttempt];
 

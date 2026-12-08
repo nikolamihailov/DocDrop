@@ -5,9 +5,9 @@
   "type": "commonjs",
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
-    "build": "tsc --noEmit && esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/index.cjs",
+    "build": "node scripts/check-api-types.mjs && tsc --noEmit && esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/index.cjs",
     "start": "node --env-file-if-exists=.env dist/index.cjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node scripts/check-api-types.mjs && tsc --noEmit",
     "models": "tsx --env-file-if-exists=.env src/scripts/list-models.ts",
     "db:migrate": "tsx --env-file-if-exists=.env src/scripts/migrate.ts"
   },

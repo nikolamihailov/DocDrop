@@ -1,7 +1,7 @@
-// The languages the app speaks (see Lang in types.ts). The browser sends the user's
+// The languages the app speaks (see Lang in types/api.ts). The browser sends the user's
 // choice with each request; the prompts tell the model which language to write in.
 import { defaultProvider, getProvider, type LlmProvider } from './llm.js';
-import { LANGS, type Lang } from './types.js';
+import { LANGS, type Lang } from '../types/api.js';
 
 /** Language names as the model should read them in an (English) prompt. */
 export const LANGUAGE_NAMES: Record<Lang, string> = {
@@ -32,7 +32,7 @@ export function providersFor(lang: Lang): LlmProvider[] {
 }
 
 /**
- * The language a chat answer will be written in: the question's own (see answer.ts),
+ * The language a chat answer will be written in: the question's own (see services/answer.ts),
  * guessed from its alphabet. No letters at all ("2027?"): the UI language.
  */
 export function questionLanguage(question: string, uiLang: Lang): Lang {

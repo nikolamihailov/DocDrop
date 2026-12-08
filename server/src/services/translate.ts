@@ -3,10 +3,10 @@
 // When the user switches the UI language after a summary was made, translating it is one
 // quick call: much cheaper (and kinder to free-tier rate limits) than summarizing the
 // whole document again.
-import { chat } from './llm.js';
-import { LANGUAGE_NAMES, providersFor } from './languages.js';
+import { chat } from '../ai/llm.js';
+import { LANGUAGE_NAMES, providersFor } from '../ai/languages.js';
 import { HEADINGS } from './summarize.js';
-import { LANGS, type Lang, type TranslateResponse } from './types.js';
+import { LANGS, type Lang, type TranslateResponse } from '../types/api.js';
 
 // The summary's section headings, translated exactly like a fresh summary in that
 // language would have them ("Overview" -> "Общ преглед", not just any translation).
@@ -38,7 +38,7 @@ const systemPrompt = (lang: Lang) => `You are a translator. Translate the user's
 
 /** Translate with the default model, falling back to the large one. */
 export async function translateText(text: string, lang: Lang): Promise<TranslateResponse> {
-  const providers = providersFor(lang); // Bulgarian: Gemini first (see languages.ts)
+  const providers = providersFor(lang); // Bulgarian: Gemini first (see ai/languages.ts)
   for (const [i, provider] of providers.entries()) {
     try {
       const translated = await chat(

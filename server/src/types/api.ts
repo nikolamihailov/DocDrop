@@ -1,4 +1,4 @@
-// Shapes of the JSON the API returns. The client has a copy in client/src/types.ts:
+// Shapes of the JSON the API returns. The client has a copy in client/src/types/api.ts:
 // keep the two in sync when you change the API.
 
 /** What was summarized: an uploaded document, or a YouTube video (via its transcript). */

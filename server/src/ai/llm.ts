@@ -2,7 +2,7 @@
 // We use plain fetch (no SDK) so you can see exactly what goes over the wire.
 // Every provider in .env.example accepts this same "OpenAI-compatible" request shape,
 // so a provider is just three settings: base URL, API key and model name.
-import { AppError } from './errors.js';
+import { AppError } from '../lib/errors.js';
 
 export type Role = 'system' | 'user' | 'assistant';
 

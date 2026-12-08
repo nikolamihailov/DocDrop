@@ -3,11 +3,11 @@
 //
 //   1. Better Auth's tables (user, account, session, verification, rateLimit): the library
 //      compares what it needs with what exists, and adds what's missing.
-//   2. Our own table (history.ts). "if not exists" makes it safe to run again.
+//   2. Our own table (db/schema.ts). "if not exists" makes it safe to run again.
 import { getMigrations } from 'better-auth/db/migration';
-import { authOptions } from '../auth.js';
-import { getPool } from '../db.js';
-import { HISTORY_SCHEMA } from '../history.js';
+import { authOptions } from '../services/auth.js';
+import { getPool } from '../db/pool.js';
+import { HISTORY_SCHEMA } from '../db/schema.js';
 
 async function main() {
   const options = authOptions();

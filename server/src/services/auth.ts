@@ -2,7 +2,7 @@
 //
 // Done by Better Auth (https://better-auth.com), a library, because getting the details
 // right is hard: password hashing (scrypt), session tokens, secure cookies, CSRF checks,
-// rate limits against password guessing. It stores everything in our Postgres (db.ts):
+// rate limits against password guessing. It stores everything in our Postgres (db/pool.ts):
 //   user (id, name, email…) · account (the password hash) · session (token → user, expiry)
 //   verification (for later: email verification, password reset) · rateLimit
 //
@@ -14,8 +14,8 @@
 import type { Request } from 'express';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { fromNodeHeaders } from 'better-auth/node';
-import { getPool } from './db.js';
-import { HttpError } from './errors.js';
+import { getPool } from '../db/pool.js';
+import { HttpError } from '../lib/errors.js';
 
 /**
  * The site's public address, e.g. https://docdrop-ashy.vercel.app. Better Auth needs it

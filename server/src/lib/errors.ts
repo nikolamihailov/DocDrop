@@ -1,6 +1,6 @@
 // Errors the user may see. Besides the English message, they carry a `code` and
 // `params`, so the browser can show them in the user's language (client/src/i18n.tsx).
-import type { ErrorCode, ErrorParams, ErrorResponse } from './types.js';
+import type { ErrorCode, ErrorParams, ErrorResponse } from '../types/api.js';
 
 export class AppError extends Error {
   constructor(
