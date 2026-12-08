@@ -7,8 +7,8 @@
 //
 // RAG step 4: CHAT HISTORY. LLMs are stateless: each request starts from zero. A
 // "conversation" is just the earlier messages sent again with every new question.
-import { chat, chatStream, defaultProvider, getProvider, type ChatMessage } from './llm.js';
-import { LANGUAGE_NAMES } from './languages.js';
+import { chat, chatStream, type ChatMessage } from './llm.js';
+import { LANGUAGE_NAMES, providersFor, questionLanguage } from './languages.js';
 import type { AskPassage, ChatTurn, Lang, SourceKind } from './types.js';
 
 // What to call the source in prompts. A video's excerpts come from its transcript
@@ -122,7 +122,8 @@ export async function answerQuestion(
     { role: 'user', content: buildPrompt(question, passages, source) },
   ];
 
-  const providers = [defaultProvider(), getProvider('large')].filter((p) => p !== null);
+  // The answer is written in the question's language; for Bulgarian, Gemini goes first.
+  const providers = providersFor(questionLanguage(question, lang));
   for (const [i, provider] of providers.entries()) {
     let started = false;
     try {

@@ -9,7 +9,7 @@
 //   any length, but costs one call per chunk, which is slow on free-tier rate limits.
 import { chat, defaultProvider, getProvider, type ChatMessage, type LlmProvider } from './llm.js';
 import { chunkText } from './chunk.js';
-import { LANGUAGE_NAMES } from './languages.js';
+import { LANGUAGE_NAMES, prefersLargeModel } from './languages.js';
 import type { Lang, ProgressStage, SourceKind } from './types.js';
 
 // The summary is written in the user's language (chosen in the UI), whatever language
@@ -137,8 +137,10 @@ export async function summarizeDocument(
 
   // Preferred model first, the other one as a backup (in both directions: Groq also has
   // a DAILY token limit, and then Gemini can take over the short documents too).
-  const isLong = text.length > chunkSize;
-  const attempts = !largeAttempt ? [primaryAttempt] : isLong ? [largeAttempt, primaryAttempt] : [primaryAttempt, largeAttempt];
+  // The large model goes first for long documents, and for languages the small model
+  // writes poorly (Bulgarian: see languages.ts).
+  const preferLarge = text.length > chunkSize || prefersLargeModel(lang);
+  const attempts = !largeAttempt ? [primaryAttempt] : preferLarge ? [largeAttempt, primaryAttempt] : [primaryAttempt, largeAttempt];
 
   for (const [i, attempt] of attempts.entries()) {
     try {
