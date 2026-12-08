@@ -15,6 +15,17 @@ export class AppError extends Error {
 // Errors caused by the user's input (returned as HTTP 400 instead of 500).
 export class UserError extends AppError {}
 
+// A user error with its own HTTP status: 401 (not logged in), 404 (not found)…
+export class HttpError extends UserError {
+  constructor(
+    readonly status: number,
+    message: string,
+    code?: ErrorCode,
+  ) {
+    super(message, code);
+  }
+}
+
 /** Any thrown value -> the JSON the API sends. */
 export function toErrorResponse(err: unknown): ErrorResponse {
   if (err instanceof AppError) return { error: err.message, code: err.code, params: err.params };

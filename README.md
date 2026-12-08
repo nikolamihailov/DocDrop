@@ -117,6 +117,25 @@ On the start screen (or in the ☰ menu), choose **A YouTube video** and paste a
 - It needs `LARGE_LLM_*` to be Gemini (optionally `VIDEO_MODEL`), and only works for public videos.
 - A video costs tokens per second, so long videos can hit free-tier limits. `MEDIA_RESOLUTION_LOW` makes it about 3× cheaper.
 
+## Accounts and history
+
+Log in or register from the ☰ menu. Everything still works without an account; with one, every summary is saved to **History**, and reopening it brings back the summary, its translations and a working chat, with no new AI calls.
+
+| What | Where | What to learn there |
+|---|---|---|
+| Database | [server/src/db.ts](server/src/db.ts) | Neon Postgres, connection pools, `$1` placeholders (no SQL injection) |
+| Login | [server/src/auth.ts](server/src/auth.ts), [client/src/auth.ts](client/src/auth.ts) | [Better Auth](https://better-auth.com): scrypt password hashes, sessions, `httpOnly` cookies, origin checks, rate limits stored in the database |
+| History | [server/src/history.ts](server/src/history.ts) | One row per summary: summaries per language (`jsonb`), passages, vectors as raw bytes (`bytea`). Every query filters on `user_id`, so nobody can read someone else's rows |
+| Tables | [server/src/scripts/migrate.ts](server/src/scripts/migrate.ts) | `npm run db:migrate`: Better Auth's tables plus ours, safe to run again |
+
+**Set up on Vercel:**
+1. In the project, go to **Storage → Create Database → Neon**. Vercel sets `DATABASE_URL`.
+2. Add `BETTER_AUTH_SECRET` under **Settings → Environment Variables**. Generate it with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+3. Copy both into `server/.env`, then run `cd server && npm run db:migrate` once to create the tables.
+4. Redeploy.
+
+Without `DATABASE_URL`, the account part of the menu is hidden and everything else works as before.
+
 ## Languages (English / Bulgarian)
 
 The **EN | BG** switch in the header changes the whole app. On the first visit, the browser's language decides; after that, the choice is remembered (`localStorage`).

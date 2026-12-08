@@ -29,6 +29,8 @@ export type ErrorCode =
   | 'invalidYouTubeUrl'
   | 'videoUnavailable'
   | 'videoNotConfigured'
+  | 'unauthorized'
+  | 'notFound'
   // Only the browser produces these:
   | 'timeout'
   | 'backendDown'
@@ -93,6 +95,10 @@ export interface SummarizeResponse {
   passages: string[];
   /** null when the vectors couldn't be made; then indexError says why. */
   index: DocumentIndex | null;
+  /** Set when the summary was saved to the user's history (logged in). */
+  historyId?: string;
+  /** From history: translations of the summary made earlier, by language. */
+  translations?: Partial<Record<Lang, string>>;
   indexError: ErrorResponse | null;
 }
 
@@ -180,6 +186,33 @@ export interface HealthResponse {
   model: string | null;
   /** Model used for long documents, if one is configured. */
   largeModel: string | null;
+  /** Whether accounts + history are available (a database is configured). */
+  accounts: boolean;
+}
+
+/** GET /api/history: the user's saved summaries, newest first. */
+export interface HistoryListItem {
+  id: string;
+  title: string;
+  source: SourceKind;
+  sourceUrl: string | null;
+  lang: Lang;
+  /** ISO date-time. */
+  createdAt: string;
+}
+
+export interface HistoryListResponse {
+  items: HistoryListItem[];
+}
+
+/** PUT /api/history/:id/translations/:lang: remember a translation of the summary. */
+export interface SaveTranslationRequest {
+  text: string;
+}
+
+/** PUT /api/history/:id/index: remember vectors made later (the "Try again" button). */
+export interface SaveIndexRequest {
+  index: DocumentIndex;
 }
 
 export interface ErrorResponse {

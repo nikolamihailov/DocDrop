@@ -1,7 +1,11 @@
 import express, { type ErrorRequestHandler, type Response } from 'express';
 import { answerQuestion, cleanHistory, rewriteQuestion } from './answer.js';
-import { AppError, toErrorResponse, UserError } from './errors.js';
+import { toNodeHandler } from 'better-auth/node';
+import { getAuth, getUser, requireUser } from './auth.js';
+import { dbEnabled } from './db.js';
+import { AppError, HttpError, toErrorResponse, UserError } from './errors.js';
 import { extractTextFromFile } from './extract.js';
+import { deleteHistory, getHistory, listHistory, saveHistory, saveIndex, saveTranslation } from './history.js';
 import { parseLang } from './languages.js';
 import { summarizeDocument } from './summarize.js';
 import { translateText } from './translate.js';
@@ -15,8 +19,11 @@ import type {
   EmbedQueryResponse,
   ErrorResponse,
   HealthResponse,
+  HistoryListResponse,
   IndexRequest,
   IndexResponse,
+  SaveIndexRequest,
+  SaveTranslationRequest,
   SummarizeEvent,
   SourceKind,
   SummarizeResponse,
@@ -37,6 +44,18 @@ const QUESTION_TOO_LONG = () => new UserError('Question is too long (max 2,000 c
 // multipart/form-data binary upload. Why: on Vercel Services, raw binary request
 // bodies over ~1 MB are rejected with 503 SERVICE_UNAVAILABLE before reaching this
 // code, while text bodies up to the 4.5 MB limit get through. Base64 is plain text.
+// Accounts (auth.ts): Better Auth answers everything under /api/auth (sign-up/email,
+// sign-in/email, sign-out, get-session…). It reads the request body itself, so this
+// route must come BEFORE express.json() below, which would consume the body first.
+app.all('/api/auth/{*path}', (req, res) => {
+  const auth = getAuth();
+  if (!auth) {
+    res.status(503).json({ error: 'Accounts are not configured on the server (DATABASE_URL is not set).' });
+    return;
+  }
+  return toNodeHandler(auth)(req, res);
+});
+
 app.use(express.json({ limit: '5mb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -44,8 +63,48 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     model: getProvider('default')?.model ?? null,
     largeModel: getProvider('large')?.model ?? null,
+    accounts: dbEnabled(),
   };
   res.json(body);
+});
+
+// --- History (history.ts): only ever the logged-in user's own summaries ----------------
+app.get('/api/history', async (req, res) => {
+  const user = await requireUser(req);
+  const body: HistoryListResponse = { items: await listHistory(user.id) };
+  res.json(body);
+});
+
+app.get('/api/history/:id', async (req, res) => {
+  const user = await requireUser(req);
+  const body: SummarizeResponse = await getHistory(user.id, req.params.id);
+  res.json(body);
+});
+
+app.delete('/api/history/:id', async (req, res) => {
+  const user = await requireUser(req);
+  await deleteHistory(user.id, req.params.id);
+  res.status(204).end();
+});
+
+app.put('/api/history/:id/translations/:lang', async (req, res) => {
+  const user = await requireUser(req);
+  const { text } = (req.body ?? {}) as Partial<SaveTranslationRequest>;
+  if (typeof text !== 'string' || !text.trim() || text.length > MAX_TRANSLATE_CHARS) {
+    throw new UserError('Expected JSON { text }');
+  }
+  await saveTranslation(user.id, req.params.id, parseLang(req.params.lang), text);
+  res.status(204).end();
+});
+
+app.put('/api/history/:id/index', async (req, res) => {
+  const user = await requireUser(req);
+  const { index } = (req.body ?? {}) as Partial<SaveIndexRequest>;
+  if (!index || typeof index.model !== 'string' || !Number.isInteger(index.dimensions) || typeof index.vectors !== 'string') {
+    throw new UserError('Expected JSON { index: { model, dimensions, vectors } }');
+  }
+  await saveIndex(user.id, req.params.id, index);
+  res.status(204).end();
 });
 
 // RAG step 2: turn a question into a vector. The SEARCH itself happens in the browser,
@@ -122,6 +181,8 @@ app.post('/api/summarize', async (req, res) => {
   // still become normal JSON errors with a 4xx status (Express 5 forwards errors
   // thrown in async handlers to the error handler below).
   const body = (req.body ?? {}) as Partial<{ fileName: string; data: string; youtubeUrl: string; lang: string }>;
+  // Logged in? Then the summary is saved to their history at the end.
+  const user = await getUser(req);
   const lang = parseLang(body.lang);
 
   // Step 1 differs per source; it only has to produce TEXT. Everything after is shared.
@@ -201,6 +262,14 @@ app.post('/api/summarize', async (req, res) => {
         ms: Date.now() - started,
       },
     };
+    // Saving must never cost the user their summary: if it fails, they still get it.
+    if (user) {
+      try {
+        result.historyId = await saveHistory(user.id, result);
+      } catch (err) {
+        console.error('[history] could not save:', err);
+      }
+    }
     send({ type: 'result', result });
   } catch (err) {
     if (!(err instanceof UserError)) console.error(err);
@@ -250,6 +319,10 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
   const isUserError = err instanceof UserError || err?.type === 'entity.parse.failed';
+  if (err instanceof HttpError) {
+    res.status(err.status).json(toErrorResponse(err));
+    return;
+  }
   if (!isUserError) console.error(err);
   const body: ErrorResponse = toErrorResponse(err);
   res.status(isUserError ? 400 : 500).json(body);
@@ -260,7 +333,13 @@ app.use(errorHandler);
 // the app runs as a serverless function: Vercel imports the exported app and
 // calls it once per request, so we must not listen on a port ourselves.
 if (!process.env.VERCEL) {
-  app.listen(PORT, () => {
+  // Express 5 passes startup errors (e.g. "port already in use") to this callback:
+  // without the check, it would print "server on…" and then quietly exit.
+  app.listen(PORT, (err) => {
+    if (err) {
+      console.error(`Could not start on port ${PORT}: ${err.message}`);
+      process.exit(1);
+    }
     console.log(`DocDrop server on http://localhost:${PORT} (model: ${process.env.LLM_MODEL ?? 'NOT SET'})`);
   });
 }
