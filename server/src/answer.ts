@@ -24,16 +24,20 @@ const VIDEO_NOTE =
 // - Too loose, it filled in from general knowledge (a table of JavaScript functions the
 //   document never listed). Hence: no outside knowledge, and cite every statement.
 // - Language: the question's own language wins (someone may ask in English with the UI in
-//   Bulgarian). The UI language only decides when the question doesn't show one, e.g. "GDPR?".
-const systemPrompt = (lang: Lang, source: SourceKind) => `You answer questions about a ${NOUN[source]}. You are given numbered excerpts from it.
+//   Bulgarian); the UI language only decides when the question doesn't show one, e.g. "GDPR?".
+//   The code works the language out (questionLanguage) and NAMES it, in the system prompt
+//   and again as the very last line. "Answer in the language of the question" wasn't enough:
+//   a Bulgarian question about an English video got an English answer, because the model
+//   follows the language of the long excerpts it just read.
+const systemPrompt = (answerLang: Lang, source: SourceKind) => `You answer questions about a ${NOUN[source]}. You are given numbered excerpts from it.
 
 Rules:
 - Base your answer on the excerpts. Do NOT add facts from outside knowledge, even if you know them.
 - You may draw reasonable conclusions from the excerpts (e.g. assess experience described in a CV), but say what they are based on.
 - Cite the excerpt(s) after each statement, like [1] or [2][3]. A statement you can't cite doesn't belong in the answer.
 - If the excerpts contain nothing relevant, say briefly that the ${NOUN[source]} doesn't cover it. Don't guess.
-- Answer in the same language as the question, even if the excerpts are in another language.
-  If the question's language is unclear (e.g. only a name, number or acronym), answer in ${LANGUAGE_NAMES[lang]}.
+- Write your whole answer in ${LANGUAGE_NAMES[answerLang]}, even when the excerpts are in another language: translate what you use from them.
+  Only short quotes (e.g. song lyrics or a title) may stay in their original language, in quotation marks.
 - Be direct and concise, like a helpful chat reply. Use Markdown lists or tables only when they really help.
 - Earlier messages in the conversation are context for follow-up questions (what "it" or "that" refers to).
   Facts in your answer must still come from the current excerpts.${source === 'video' ? VIDEO_NOTE : ''}`;
@@ -96,11 +100,14 @@ export async function rewriteQuestion(question: string, history: ChatTurn[]): Pr
 
 // --- Answering --------------------------------------------------------------------
 
-/** Builds the final user message: the numbered excerpts, then the question. */
-function buildPrompt(question: string, passages: AskPassage[], source: SourceKind): string {
+/**
+ * Builds the final user message: the numbered excerpts, the question, and (last, where
+ * models follow it best) the language to answer in.
+ */
+function buildPrompt(question: string, passages: AskPassage[], source: SourceKind, answerLang: Lang): string {
   const noun = NOUN[source];
   const excerpts = passages.map((p, i) => `[${i + 1}] (passage ${p.chunk + 1} of the ${noun})\n${p.text}`).join('\n\n');
-  return `Excerpts from the ${noun}:\n\n${excerpts}\n\nQuestion: ${question}`;
+  return `Excerpts from the ${noun}:\n\n${excerpts}\n\nQuestion: ${question}\n\n(Answer in ${LANGUAGE_NAMES[answerLang]}.)`;
 }
 
 /**
@@ -115,15 +122,18 @@ export async function answerQuestion(
   source: SourceKind,
   onToken: (text: string) => void,
 ): Promise<string> {
+  // The answer is written in the question's language (the UI language if it has none).
+  const answerLang = questionLanguage(question, lang);
+
   // system → earlier turns (user/assistant pairs) → excerpts + new question
   const messages: ChatMessage[] = [
-    { role: 'system', content: systemPrompt(lang, source) },
+    { role: 'system', content: systemPrompt(answerLang, source) },
     ...historyMessages(history),
-    { role: 'user', content: buildPrompt(question, passages, source) },
+    { role: 'user', content: buildPrompt(question, passages, source, answerLang) },
   ];
 
-  // The answer is written in the question's language; for Bulgarian, Gemini goes first.
-  const providers = providersFor(questionLanguage(question, lang));
+  // For Bulgarian, Gemini goes first (see languages.ts).
+  const providers = providersFor(answerLang);
   for (const [i, provider] of providers.entries()) {
     let started = false;
     try {
