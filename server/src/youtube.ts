@@ -38,14 +38,27 @@ export const watchUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`;
  * The video's title, from YouTube's public oEmbed endpoint (the one websites use to embed
  * a video). No key needed. Only cosmetic: if it fails, we show the ID instead.
  */
-export async function getVideoTitle(id: string): Promise<string> {
+export async function getVideoInfo(id: string): Promise<{ title: string; channel: string | null }> {
   try {
     const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watchUrl(id))}`);
-    if (res.ok) return ((await res.json()) as { title?: string }).title || `YouTube ${id}`;
+    if (res.ok) {
+      const data = (await res.json()) as { title?: string; author_name?: string };
+      return { title: data.title || `YouTube ${id}`, channel: data.author_name || null };
+    }
   } catch (err) {
     console.warn('[youtube] could not get the title:', err);
   }
-  return `YouTube ${id}`;
+  return { title: `YouTube ${id}`, channel: null };
+}
+
+/**
+ * The lines put at the top of a video's text, before it's summarized and split into
+ * passages. The transcript only has what's SAID and shown: for a music video that's the
+ * lyrics, so "who sings this?" had no answer although the artist is in the title.
+ * With this header, the summary, the chat and its search all know title and channel.
+ */
+export function videoHeader(info: { title: string; channel: string | null }): string {
+  return [`[Video title: ${info.title}]`, info.channel && `[YouTube channel: ${info.channel}]`].filter(Boolean).join('\n');
 }
 
 // --- Gemini -------------------------------------------------------------------------------

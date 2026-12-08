@@ -16,6 +16,7 @@ import type { AskPassage, ChatTurn, Lang, SourceKind } from './types.js';
 const NOUN: Record<SourceKind, string> = { file: 'document', video: 'video' };
 const VIDEO_NOTE =
   '\n- The excerpts come from the video\'s transcript: [mm:ss] is when something is said, [square brackets] describe what is shown. ' +
+  'The [Video title] and [YouTube channel] lines are facts about the video: use them, e.g. for who the artist or speaker is. ' +
   'Talk about "the video", never "the transcript". When it helps, mention when something is said, like (at 12:34).';
 
 // Prompt tuning notes (each rule fixes a problem we actually saw):

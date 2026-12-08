@@ -10,7 +10,7 @@ import { parseLang } from './languages.js';
 import { summarizeDocument } from './summarize.js';
 import { translateText } from './translate.js';
 import { getProvider } from './llm.js';
-import { getVideoTitle, requireYouTubeId, transcribeWithGemini, videoProvider, watchUrl } from './youtube.js';
+import { getVideoInfo, requireYouTubeId, transcribeWithGemini, videoHeader, videoProvider, watchUrl } from './youtube.js';
 import { buildIndex, embedQuery, QA_NOT_CONFIGURED, ragEnabled, splitIntoPassages } from './rag.js';
 import type {
   AskEvent,
@@ -191,16 +191,18 @@ app.post('/api/summarize', async (req, res) => {
 
   if (typeof body.youtubeUrl === 'string') {
     const id = requireYouTubeId(body.youtubeUrl);
+    const info = await getVideoInfo(id);
     source = {
       kind: 'video',
-      name: await getVideoTitle(id),
+      name: info.title,
       sourceUrl: watchUrl(id),
       getText: async (send) => {
         send({ type: 'progress', stage: 'watching', model: videoProvider()?.model ?? 'gemini' });
         const { text } = await transcribeWithGemini(id, (ms) =>
           send({ type: 'progress', stage: 'waiting', seconds: Math.ceil(ms / 1000) }),
         );
-        return text;
+        // Title + channel on top: the transcript alone doesn't say who's in the video.
+        return `${videoHeader(info)}\n\n${text}`;
       },
     };
   } else {

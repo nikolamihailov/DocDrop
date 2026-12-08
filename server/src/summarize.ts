@@ -22,6 +22,7 @@ function systemPrompt(lang: Lang, source: SourceKind): string {
   const video =
     source === 'video'
       ? ' The text is the transcript of a video: [mm:ss] are timestamps and [square brackets] describe what is shown.' +
+        " The first lines give the video's title and YouTube channel: use them, e.g. to name the artist, speaker or topic." +
         ' In your summary, call it "the video" (or the speaker, the presenter…), never "the document" or "the transcript", and leave out the timestamps.'
       : '';
   return (
