@@ -7,7 +7,7 @@ import { summarizeDocument } from './summarize.js';
 import { translateText } from './translate.js';
 import { getProvider } from './llm.js';
 import { getVideoTitle, requireYouTubeId, transcribeWithGemini, videoProvider, watchUrl } from './youtube.js';
-import { buildIndex, embedQuery, QA_NOT_CONFIGURED, ragEnabled } from './rag.js';
+import { buildIndex, embedQuery, QA_NOT_CONFIGURED, ragEnabled, splitIntoPassages } from './rag.js';
 import type {
   AskEvent,
   AskRequest,
@@ -15,6 +15,8 @@ import type {
   EmbedQueryResponse,
   ErrorResponse,
   HealthResponse,
+  IndexRequest,
+  IndexResponse,
   SummarizeEvent,
   SourceKind,
   SummarizeResponse,
@@ -165,10 +167,13 @@ app.post('/api/summarize', async (req, res) => {
     const text = await source.getText(send);
     // Summary and Q&A index are independent, so build them AT THE SAME TIME (Promise.all).
     // The index must never break the summary: its errors become `indexError` instead.
+    // The passages are sent either way: a short document can be chatted about without
+    // vectors, and for a long one the browser can ask for the vectors again (/api/index).
+    const passages = splitIntoPassages(text);
     const [{ summary, chunks, model, targetWords }, { index, indexError }] = await Promise.all([
       summarizeDocument(text, lang, source.kind, (progress) => send({ type: 'progress', ...progress })),
       ragEnabled()
-        ? buildIndex(text).then(
+        ? buildIndex(passages).then(
             (index) => ({ index, indexError: null }),
             (err: unknown) => {
               console.warn('[rag] indexing failed:', err);
@@ -184,6 +189,7 @@ app.post('/api/summarize', async (req, res) => {
       sourceUrl: source.sourceUrl,
       summary,
       lang,
+      passages,
       index,
       indexError,
       stats: {
@@ -202,6 +208,22 @@ app.post('/api/summarize', async (req, res) => {
   } finally {
     res.end();
   }
+});
+
+// Make the passage vectors again, when they failed along with the summary (usually a
+// temporary rate limit). The browser still has the passages, so nothing is re-read.
+const MAX_INDEX_PASSAGES = 2000; // ~3 MB of text at 1,500 characters each
+
+app.post('/api/index', async (req, res) => {
+  const { passages } = (req.body ?? {}) as Partial<IndexRequest>;
+  if (!Array.isArray(passages) || passages.length === 0 || !passages.every((p) => typeof p === 'string')) {
+    throw new UserError('Expected JSON { passages: string[] }');
+  }
+  if (passages.length > MAX_INDEX_PASSAGES) {
+    throw new UserError(`Too many passages (max ${MAX_INDEX_PASSAGES}).`, 'textTooLong');
+  }
+  const body: IndexResponse = { index: await buildIndex(passages) };
+  res.json(body);
 });
 
 // Translate a finished summary, when the user switches language afterwards.

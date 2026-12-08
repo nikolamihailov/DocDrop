@@ -22,17 +22,26 @@ export function ragEnabled(): boolean {
   return embeddingConfig() !== null;
 }
 
-export async function buildIndex(text: string): Promise<DocumentIndex> {
+/**
+ * Split the document into the passages the chat works with. Free and always possible,
+ * so it's separate from the embeddings: when those fail, a short document can still be
+ * chatted about (the browser then sends ALL passages with each question).
+ */
+export function splitIntoPassages(text: string): string[] {
+  return chunkText(text, { chunkSize: RAG_CHUNK_SIZE, overlap: RAG_CHUNK_OVERLAP });
+}
+
+/** One vector per passage: what makes search possible in long documents. */
+export async function buildIndex(passages: string[]): Promise<DocumentIndex> {
   const config = embeddingConfig();
   if (!config) throw new AppError(QA_NOT_CONFIGURED, 'qaNotConfigured');
 
-  const chunks = chunkText(text, { chunkSize: RAG_CHUNK_SIZE, overlap: RAG_CHUNK_OVERLAP });
   const started = Date.now();
-  const vectors = await embed(chunks, config);
+  const vectors = await embed(passages, config);
   const dimensions = vectors[0]?.length ?? 0;
-  console.log(`[rag] indexed ${chunks.length} chunks × ${dimensions} dims in ${Date.now() - started}ms`);
+  console.log(`[rag] indexed ${passages.length} chunks × ${dimensions} dims in ${Date.now() - started}ms`);
 
-  return { model: config.model, dimensions, chunks, vectors: encodeVectors(vectors, dimensions) };
+  return { model: config.model, dimensions, vectors: encodeVectors(vectors, dimensions) };
 }
 
 /**

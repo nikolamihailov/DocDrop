@@ -62,6 +62,8 @@
     "passagesIndexed_one": "{count} passage indexed for Q&A",
     "passagesIndexed_other": "{count} passages indexed for Q&A",
     "qaUnavailable": "Q&A unavailable",
+    "qaUnavailableReason": "Questions are unavailable: {error}",
+    "retrying": "Trying again…",
     "translatingTo": "Translating the summary into {language}…",
     "translateFailed": "Could not translate the summary: {error}",
     "retry": "Try again"

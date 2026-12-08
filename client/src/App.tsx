@@ -7,10 +7,10 @@ import ChatPanel from './components/ChatPanel';
 import LinkInput from './components/LinkInput';
 import NavMenu from './components/NavMenu';
 import SourceChoice, { SOURCE_OPTIONS } from './components/SourceChoice';
-import { getHealth, summarize, type SummarySource } from './api';
+import { getHealth, rebuildIndex, summarize, toError, type SummarySource } from './api';
 import { parseYouTubeId } from './youtube';
 import { CodedError, errorText, useLang } from './i18n';
-import { loadIndex, type LoadedIndex } from './rag';
+import { canChat, loadIndex, type LoadedIndex } from './rag';
 import { LANGS, type ProgressStage, type SourceKind, type SummarizeResponse } from './types';
 
 // A "discriminated union": `status` tells TypeScript which other fields exist.
@@ -18,10 +18,17 @@ import { LANGS, type ProgressStage, type SourceKind, type SummarizeResponse } fr
 type RequestState =
   | { status: 'idle' }
   | { status: 'loading'; progress: ProgressStage | null }
-  // `index`: the document's passages + vectors, unpacked for searching (null = no Q&A)
-  | { status: 'success'; result: SummarizeResponse; index: LoadedIndex | null }
+  // `index`: the document's passages (+ vectors, if they could be made), for the chat.
+  // `qa`: why the vectors are missing, and whether they're being made again right now.
+  | { status: 'success'; result: SummarizeResponse; index: LoadedIndex; qa: QaStatus }
   // The error itself, not its text: it's turned into text when shown, in the current language.
   | { status: 'error'; error: unknown };
+
+export interface QaStatus {
+  /** Why the vectors are missing (null when they're there). */
+  error: unknown;
+  retrying: boolean;
+}
 
 // null = still checking, string[] = connected (model names), false = offline
 type Backend = string[] | false | null;
@@ -83,25 +90,37 @@ export default function App() {
     setState({ status: 'loading', progress: null });
     try {
       const result = await summarize(source, lang, (progress) => setState({ status: 'loading', progress }));
-      const index = result.index ? loadIndex(result.index) : null;
-      setState({ status: 'success', result, index });
-
-      // For learning: the index is also explorable in the browser console.
-      // Try: docdropIndex.chunks[0], or docdropIndex.vectors.slice(0, docdropIndex.dimensions)
-      if (index) {
-        (window as unknown as { docdropIndex: LoadedIndex }).docdropIndex = index;
-        console.info(
-          `[rag] ${index.chunks.length} passages × ${index.dimensions} numbers (${index.model}). Inspect it as window.docdropIndex`,
-        );
-      }
+      const index = loadIndex(result.passages, result.index);
+      const error = result.indexError ? toError(result.indexError) : null;
+      setState({ status: 'success', result, index, qa: { error, retrying: false } });
+      exposeIndex(index);
     } catch (err) {
       setState({ status: 'error', error: err });
     }
   }
 
+  /** "Try again" on a failed Q&A index: make only the vectors again, from the passages we have. */
+  async function retryIndex() {
+    if (state.status !== 'success') return;
+    const { passages } = state.result;
+    const update = (change: (s: Extract<RequestState, { status: 'success' }>) => RequestState) =>
+      // Only if the same summary is still on screen (the user may have started another one).
+      setState((s) => (s.status === 'success' && s.result.passages === passages ? change(s) : s));
+
+    update((s) => ({ ...s, qa: { ...s.qa, retrying: true } }));
+    try {
+      const { index: vectors } = await rebuildIndex(passages);
+      const index = loadIndex(passages, vectors);
+      update((s) => ({ ...s, index, qa: { error: null, retrying: false } }));
+      exposeIndex(index);
+    } catch (err) {
+      update((s) => ({ ...s, qa: { error: err, retrying: false } }));
+    }
+  }
+
   const loading = state.status === 'loading';
-  // The document's Q&A index, if the last summary produced one: then the chat is shown.
-  const chatIndex = state.status === 'success' ? state.index : null;
+  // The chat is shown when the document can be asked about: short enough, or searchable.
+  const chatIndex = state.status === 'success' && canChat(state.index) ? state.index : null;
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100">
@@ -210,7 +229,11 @@ export default function App() {
             {state.status === 'success' && (
               // In two-column mode this fills the rest of the column; the card scrolls inside.
               <div className={`pt-2 ${chatIndex ? 'lg:min-h-0 lg:flex-1' : ''}`}>
-                <SummaryCard result={state.result} fill={!!chatIndex} />
+                <SummaryCard
+                  result={state.result}
+                  fill={!!chatIndex}
+                  qa={{ ...state.qa, available: !!chatIndex, passages: state.index.chunks.length, onRetry: retryIndex }}
+                />
               </div>
             )}
           </div>
@@ -227,6 +250,16 @@ export default function App() {
       </div>
     </div>
   );
+}
+
+/**
+ * For learning: the index is also explorable in the browser console.
+ * Try: docdropIndex.chunks[0], or docdropIndex.embeddings.data.slice(0, docdropIndex.embeddings.dimensions)
+ */
+function exposeIndex(index: LoadedIndex) {
+  (window as unknown as { docdropIndex: LoadedIndex }).docdropIndex = index;
+  const vectors = index.embeddings ? `× ${index.embeddings.dimensions} numbers (${index.embeddings.model})` : '(no vectors)';
+  console.info(`[rag] ${index.chunks.length} passages ${vectors}. Inspect it as window.docdropIndex`);
 }
 
 /** Above the input: which way in was chosen, with a button to go back to the choice. */

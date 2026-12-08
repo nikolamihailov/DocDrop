@@ -57,18 +57,25 @@ export interface SummaryStats {
 }
 
 /**
- * A searchable index of the document, for Q&A (RAG). The browser keeps it.
- * Chunk i belongs to vector i.
+ * The vectors that make the document's passages searchable, for Q&A (RAG). The browser
+ * keeps them. Passage i (SummarizeResponse.passages) belongs to vector i.
  */
 export interface DocumentIndex {
   /** Embedding model that made the vectors; questions must use the same one. */
   model: string;
   /** Numbers per vector. */
   dimensions: number;
-  /** The document split into small passages. */
-  chunks: string[];
-  /** All vectors, normalized, packed as base64-encoded float32 (chunks.length × dimensions). */
+  /** All vectors, normalized, packed as base64-encoded float32 (passages.length × dimensions). */
   vectors: string;
+}
+
+/** Body of POST /api/index: make the vectors again (when they failed with the summary). */
+export interface IndexRequest {
+  passages: string[];
+}
+
+export interface IndexResponse {
+  index: DocumentIndex;
 }
 
 export interface SummarizeResponse {
@@ -81,7 +88,9 @@ export interface SummarizeResponse {
   /** Language the summary is written in. */
   lang: Lang;
   stats: SummaryStats;
-  /** null when Q&A is unavailable; then indexError says why. */
+  /** The document split into small passages, for the chat. Always there. */
+  passages: string[];
+  /** null when the vectors couldn't be made; then indexError says why. */
   index: DocumentIndex | null;
   indexError: ErrorResponse | null;
 }

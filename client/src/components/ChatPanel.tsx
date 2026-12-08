@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { ArrowUp, ChevronDown, CircleAlert, FileText, MessagesSquare, RotateCcw } from 'lucide-react';
 import { askQuestion, embedQuery } from '../api';
 import { errorText, useLang } from '../i18n';
-import { search, type LoadedIndex, type SearchHit } from '../rag';
+import { fitsWhole, search, type LoadedIndex, type SearchHit } from '../rag';
 import type { ChatTurn, SourceKind } from '../types';
 
 interface ChatPanelProps {
@@ -14,11 +14,8 @@ interface ChatPanelProps {
 }
 
 // --- Retrieval strategy -------------------------------------------------------------
-// If the whole document is small, send ALL of it with every question: nothing can be
-// missed, and no search is needed. (Searching a 6-passage document for the "top 5"
-// can drop exactly the passage that has the answer.) Only bigger documents need RAG
-// search. ~12,000 characters is ~3,000 tokens: well within one Groq request.
-const WHOLE_DOCUMENT_MAX_CHARS = 12_000;
+// A small document is sent WHOLE with every question (fitsWhole in rag.ts); only bigger
+// documents need RAG search.
 // For bigger documents: how many passages search picks. More = more context, more tokens.
 const TOP_K = 6;
 
@@ -50,10 +47,7 @@ export default function ChatPanel({ index, source }: ChatPanelProps) {
   const messagesRef = useRef<HTMLDivElement>(null);
   const busy = turns.some((t) => t.status === 'thinking' || t.status === 'answering');
 
-  const wholeDocument = useMemo(
-    () => index.chunks.reduce((sum, c) => sum + c.length, 0) <= WHOLE_DOCUMENT_MAX_CHARS,
-    [index],
-  );
+  const wholeDocument = useMemo(() => fitsWhole(index), [index]);
 
   // Follow the conversation: keep the newest message in view while the answer streams.
   useEffect(() => {
@@ -82,10 +76,10 @@ export default function ChatPanel({ index, source }: ChatPanelProps) {
       // 1. RETRIEVAL
       let sources: SearchHit[];
       let searchQuery: string | null = null;
-      if (wholeDocument) {
+      if (wholeDocument || !index.embeddings) {
         sources = index.chunks.map((text, chunk) => ({ chunk, text, score: 1 }));
       } else {
-        const embedded = await embedQuery(q, index.model, history); // follow-ups get rewritten first
+        const embedded = await embedQuery(q, index.embeddings.model, history); // follow-ups get rewritten first
         searchQuery = embedded.searchQuery;
         sources = search(index, embedded.vector, TOP_K);
       }

@@ -1,32 +1,58 @@
-// The browser side of RAG. The server sends the document's index (chunks + vectors)
-// along with the summary; the page keeps it in memory, and (next step) searches it
-// to find the passages that answer a question.
+// The browser side of RAG. The server sends the document's passages (and, if it could
+// make them, one vector per passage) along with the summary; the page keeps them in
+// memory, and searches them to find the passages that answer a question.
 import type { DocumentIndex } from './types';
 
-export interface LoadedIndex {
+/**
+ * A short document is sent WHOLE with every question: nothing can be missed, and no
+ * search (so no vectors) is needed. ~12,000 characters is ~3,000 tokens: well within
+ * one Groq request. (Searching a 6-passage document for the "top 5" can drop exactly
+ * the passage that has the answer.)
+ */
+export const WHOLE_DOCUMENT_MAX_CHARS = 12_000;
+
+export interface Embeddings {
+  /** Embedding model that made the vectors; questions must use the same one. */
   model: string;
   dimensions: number;
-  chunks: string[];
-  /** All vectors back to back: vector i is vectors[i * dimensions … (i + 1) * dimensions]. */
-  vectors: Float32Array;
+  /** All vectors back to back: vector i is data[i * dimensions … (i + 1) * dimensions]. */
+  data: Float32Array;
 }
 
-/** Unpack the base64 string from the server into a Float32Array (4 bytes per number). */
-export function loadIndex(index: DocumentIndex): LoadedIndex {
+export interface LoadedIndex {
+  chunks: string[];
+  /** null when the server couldn't make the vectors: then only short documents can be chatted about. */
+  embeddings: Embeddings | null;
+}
+
+/** Unpack the passages and the base64 vectors from the server (4 bytes per number). */
+export function loadIndex(passages: string[], index: DocumentIndex | null): LoadedIndex {
+  if (!index) return { chunks: passages, embeddings: null };
+
   const binary = atob(index.vectors);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  const vectors = new Float32Array(bytes.buffer);
+  const data = new Float32Array(bytes.buffer);
 
-  if (vectors.length !== index.chunks.length * index.dimensions) {
-    throw new Error('Corrupt index: vector data does not match the number of chunks.');
+  if (data.length !== passages.length * index.dimensions) {
+    throw new Error('Corrupt index: vector data does not match the number of passages.');
   }
-  return { model: index.model, dimensions: index.dimensions, chunks: index.chunks, vectors };
+  return { chunks: passages, embeddings: { model: index.model, dimensions: index.dimensions, data } };
+}
+
+/** Whether the whole document fits in one question (see WHOLE_DOCUMENT_MAX_CHARS). */
+export function fitsWhole(index: LoadedIndex): boolean {
+  return index.chunks.reduce((sum, c) => sum + c.length, 0) <= WHOLE_DOCUMENT_MAX_CHARS;
+}
+
+/** The chat works when the document is short (sent whole) or can be searched. */
+export function canChat(index: LoadedIndex): boolean {
+  return index.chunks.length > 0 && (fitsWhole(index) || index.embeddings !== null);
 }
 
 /** Vector of chunk i (a view into the big array, no copying). */
-export function vectorAt(index: LoadedIndex, i: number): Float32Array {
-  return index.vectors.subarray(i * index.dimensions, (i + 1) * index.dimensions);
+export function vectorAt(embeddings: Embeddings, i: number): Float32Array {
+  return embeddings.data.subarray(i * embeddings.dimensions, (i + 1) * embeddings.dimensions);
 }
 
 export interface SearchHit {
@@ -50,14 +76,16 @@ export interface SearchHit {
  * to avoid checking everything when there are millions of vectors.
  */
 export function search(index: LoadedIndex, query: ArrayLike<number>, topK = 5): SearchHit[] {
-  if (query.length !== index.dimensions) {
-    throw new Error(`Question vector has ${query.length} numbers, the index has ${index.dimensions}.`);
+  const { embeddings } = index;
+  if (!embeddings) throw new Error('This document has no vectors to search.');
+  if (query.length !== embeddings.dimensions) {
+    throw new Error(`Question vector has ${query.length} numbers, the index has ${embeddings.dimensions}.`);
   }
 
   const hits: SearchHit[] = index.chunks.map((text, chunk) => {
-    const vector = vectorAt(index, chunk);
+    const vector = vectorAt(embeddings, chunk);
     let score = 0;
-    for (let d = 0; d < index.dimensions; d++) score += vector[d] * query[d];
+    for (let d = 0; d < embeddings.dimensions; d++) score += vector[d] * query[d];
     return { chunk, score, text };
   });
 

@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, ChevronDown, CircleAlert, Copy, LoaderCircle, RotateCcw, Search } from 'lucide-react';
-import { toError, translateSummary } from '../api';
-import { errorText, useLang } from '../i18n';
+import { translateSummary } from '../api';
+import { CodedError, errorText, useLang } from '../i18n';
 import type { Lang, SummarizeResponse } from '../types';
 
 interface SummaryCardProps {
@@ -13,10 +13,20 @@ interface SummaryCardProps {
    * in place, and scroll only the summary text in between.
    */
   fill?: boolean;
+  /** Can the chat work, and if not, why (with a way to try again). */
+  qa: {
+    available: boolean;
+    passages: number;
+    error: unknown;
+    retrying: boolean;
+    onRetry: () => void;
+  };
 }
 
-export default function SummaryCard({ result, fill = false }: SummaryCardProps) {
+export default function SummaryCard({ result, fill = false, qa }: SummaryCardProps) {
   const { lang, t } = useLang();
+  // Trying again only helps with temporary problems, not when Q&A isn't set up at all.
+  const canRetry = !(qa.error instanceof CodedError && qa.error.code === 'qaNotConfigured');
   const [copied, setCopied] = useState(false);
   // Small screens only: the summary can be folded away so the chat below is closer.
   // ("hidden lg:block" below = hidden on small screens, always shown on big ones.)
@@ -154,19 +164,31 @@ export default function SummaryCard({ result, fill = false }: SummaryCardProps) 
             {pill}
           </span>
         ))}
-        {/* RAG status: was the document indexed for questions? (see server/src/rag.ts) */}
-        {result.index ? (
+        {/* Q&A status: can the chat work? (short document, or vectors made: see client/src/rag.ts) */}
+        {qa.available ? (
           <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
             <Search className="size-3" />
-            {t('summary.passagesIndexed', { count: result.index.chunks.length })}
+            {t('summary.passagesIndexed', { count: qa.passages })}
           </span>
         ) : (
-          <span
-            title={result.indexError ? errorText(t, toError(result.indexError)) : undefined}
-            className="rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300"
-          >
-            {t('summary.qaUnavailable')}
-          </span>
+          // Not just a badge: say why, and offer to try again (usually a temporary rate limit).
+          <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
+            <CircleAlert className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1">
+              {t('summary.qaUnavailableReason', { error: qa.error ? errorText(t, qa.error) : '' })}
+            </span>
+            {canRetry && (
+              <button
+                type="button"
+                onClick={qa.onRetry}
+                disabled={qa.retrying}
+                className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 font-medium hover:bg-amber-500/15 disabled:opacity-60"
+              >
+                {qa.retrying ? <LoaderCircle className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+                {qa.retrying ? t('summary.retrying') : t('summary.retry')}
+              </button>
+            )}
+          </div>
         )}
       </footer>
     </section>

@@ -62,6 +62,8 @@
     "passagesIndexed_one": "{count} откъс за въпроси",
     "passagesIndexed_other": "{count} откъса за въпроси",
     "qaUnavailable": "Въпросите не са налични",
+    "qaUnavailableReason": "Въпросите не са налични: {error}",
+    "retrying": "Нов опит…",
     "translatingTo": "Превеждане на обобщението на {language}…",
     "translateFailed": "Обобщението не може да бъде преведено: {error}",
     "retry": "Опитай отново"

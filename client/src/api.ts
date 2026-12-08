@@ -8,6 +8,8 @@ import type {
   EmbedQueryResponse,
   ErrorResponse,
   HealthResponse,
+  IndexRequest,
+  IndexResponse,
   Lang,
   ProgressStage,
   SourceKind,
@@ -158,6 +160,17 @@ export async function askQuestion(
   });
   if (!model) throw new CodedError('connectionClosed');
   return model;
+}
+
+/** Make the passage vectors again, when they failed along with the summary. */
+export async function rebuildIndex(passages: string[]): Promise<IndexResponse> {
+  const body: IndexRequest = { passages };
+  const res = await fetch('/api/index', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return readJson<IndexResponse>(res);
 }
 
 /** Translate a summary into another language (when the user switches language afterwards). */
