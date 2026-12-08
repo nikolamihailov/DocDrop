@@ -1,24 +1,31 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { FileText, X } from 'lucide-react';
+import { FileText, History, LogIn, LogOut, UserPlus, X, type LucideIcon } from 'lucide-react';
 import { useLang } from '../i18n';
 import type { SourceKind } from '../types';
 import { SOURCE_OPTIONS } from './SourceChoice';
 
+/** What the page shows: summarizing (home), the history list, or the login/register form. */
+export type View = 'home' | 'history' | 'login' | 'register';
+
 interface NavMenuProps {
   open: boolean;
   onClose: () => void;
-  /** The way of summarizing that's selected now (highlighted). */
+  view: View;
+  /** The way of summarizing that's selected now (highlighted on the home view). */
   current: SourceKind | null;
   onChoose: (kind: SourceKind) => void;
+  onNavigate: (view: View) => void;
+  /** false: the server has no database, so there are no accounts (the section is hidden). */
+  accountsEnabled: boolean;
+  user: { name: string; email: string } | null;
+  onLogout: () => void;
   /** While a summary is being made, switching is disabled. */
   disabled?: boolean;
 }
 
-/**
- * The side menu behind the ☰ button. It's built from sections, so later ones
- * (account, log in, history) are one more <MenuSection> each.
- */
-export default function NavMenu({ open, onClose, current, onChoose, disabled = false }: NavMenuProps) {
+/** The side menu behind the ☰ button, in sections: Summarize · History · Account. */
+export default function NavMenu(props: NavMenuProps) {
+  const { open, onClose, view, current, onChoose, onNavigate, accountsEnabled, user, onLogout, disabled = false } = props;
   const { t } = useLang();
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -30,6 +37,12 @@ export default function NavMenu({ open, onClose, current, onChoose, disabled = f
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
+
+  /** Every item closes the menu after doing its thing. */
+  const run = (action: () => void) => () => {
+    action();
+    onClose();
+  };
 
   return (
     // Always rendered (hidden with `invisible`) so it can slide in and out with CSS transitions.
@@ -50,7 +63,7 @@ export default function NavMenu({ open, onClose, current, onChoose, disabled = f
       >
         <div className="flex items-center justify-between gap-3 px-5 py-5">
           <div className="flex items-center gap-2.5">
-            <div className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-brand-500 to-orange-600 text-white">
+            <div className="grid size-8 place-items-center rounded-lg bg-linear-to-br from-brand-500 to-orange-600 text-white">
               <FileText className="size-4" />
             </div>
             <span className="font-semibold tracking-tight">DocDrop</span>
@@ -66,35 +79,58 @@ export default function NavMenu({ open, onClose, current, onChoose, disabled = f
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 pb-6">
+        <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-6">
           <MenuSection title={t('menu.summarize')}>
-            {SOURCE_OPTIONS.map(({ kind, icon: Icon, title, hint }) => {
-              const active = kind === current;
-              return (
-                <button
-                  key={kind}
-                  type="button"
-                  disabled={disabled}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => {
-                    onChoose(kind);
-                    onClose();
-                  }}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                    active
-                      ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300'
-                      : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-white/5'
-                  }`}
-                >
-                  <Icon className="size-5 shrink-0" />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium">{t(title)}</span>
-                    <span className="block text-xs text-zinc-500 dark:text-zinc-400">{t(hint)}</span>
-                  </span>
-                </button>
-              );
-            })}
+            {SOURCE_OPTIONS.map(({ kind, icon, title, hint }) => (
+              <MenuItem
+                key={kind}
+                icon={icon}
+                label={t(title)}
+                hint={t(hint)}
+                active={view === 'home' && kind === current}
+                disabled={disabled}
+                onClick={run(() => onChoose(kind))}
+              />
+            ))}
           </MenuSection>
+
+          {accountsEnabled && user && (
+            <MenuSection title={t('menu.history')}>
+              <MenuItem
+                icon={History}
+                label={t('menu.history')}
+                hint={t('menu.historyHint')}
+                active={view === 'history'}
+                disabled={disabled}
+                onClick={run(() => onNavigate('history'))}
+              />
+            </MenuSection>
+          )}
+
+          {accountsEnabled && (
+            <MenuSection title={t('menu.account')}>
+              {user ? (
+                <>
+                  <p className="px-3 pb-1 text-xs text-zinc-500 dark:text-zinc-400">
+                    {t('menu.signedInAs')}
+                    <span className="block truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">{user.email}</span>
+                  </p>
+                  <MenuItem icon={LogOut} label={t('menu.logout')} disabled={disabled} onClick={run(onLogout)} />
+                </>
+              ) : (
+                <>
+                  <MenuItem icon={LogIn} label={t('menu.login')} active={view === 'login'} disabled={disabled} onClick={run(() => onNavigate('login'))} />
+                  <MenuItem
+                    icon={UserPlus}
+                    label={t('menu.register')}
+                    active={view === 'register'}
+                    disabled={disabled}
+                    onClick={run(() => onNavigate('register'))}
+                  />
+                </>
+              )}
+            </MenuSection>
+          )}
         </nav>
       </aside>
     </div>
@@ -103,9 +139,40 @@ export default function NavMenu({ open, onClose, current, onChoose, disabled = f
 
 function MenuSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="mt-2">
+    <section>
       <h2 className="px-3 pb-2 text-xs font-semibold tracking-wider text-zinc-400 uppercase dark:text-zinc-500">{title}</h2>
       <div className="space-y-1">{children}</div>
     </section>
+  );
+}
+
+interface MenuItemProps {
+  icon: LucideIcon;
+  label: string;
+  hint?: string;
+  active?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}
+
+function MenuItem({ icon: Icon, label, hint, active = false, disabled = false, onClick }: MenuItemProps) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
+        active
+          ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300'
+          : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-white/5'
+      }`}
+    >
+      <Icon className="size-5 shrink-0" />
+      <span className="min-w-0">
+        <span className="block text-sm font-medium">{label}</span>
+        {hint && <span className="block text-xs text-zinc-500 dark:text-zinc-400">{hint}</span>}
+      </span>
+    </button>
   );
 }

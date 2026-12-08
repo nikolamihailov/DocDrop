@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, ChevronDown, CircleAlert, Copy, LoaderCircle, RotateCcw, Search } from 'lucide-react';
-import { translateSummary } from '../api';
+import { saveTranslation, translateSummary } from '../api';
 import { CodedError, errorText, useLang } from '../i18n';
 import type { Lang, SummarizeResponse } from '../types';
 
@@ -35,7 +35,11 @@ export default function SummaryCard({ result, fill = false, qa }: SummaryCardPro
 
   // The summary in every language we have it in: the original, plus translations made
   // after switching language. Switching back and forth then costs nothing.
-  const [versions, setVersions] = useState<Partial<Record<Lang, string>>>({ [result.lang]: result.summary });
+  // A summary reopened from history brings the translations made earlier.
+  const [versions, setVersions] = useState<Partial<Record<Lang, string>>>({
+    ...result.translations,
+    [result.lang]: result.summary,
+  });
   // Translation errors, per language. No entry + no version = translating right now.
   const [failed, setFailed] = useState<Partial<Record<Lang, unknown>>>({});
   const summary = versions[lang] ?? result.summary;
@@ -51,10 +55,16 @@ export default function SummaryCard({ result, fill = false, qa }: SummaryCardPro
     started.current.add(lang);
     const target = lang; // the user may switch again while we wait
     translateSummary(result.summary, target).then(
-      ({ text }) => setVersions((v) => ({ ...v, [target]: text })),
+      ({ text }) => {
+        setVersions((v) => ({ ...v, [target]: text }));
+        // Saved summary: keep the translation, so reopening it in this language is free.
+        if (result.historyId) {
+          saveTranslation(result.historyId, target, text).catch((err) => console.warn('[history] could not save the translation:', err));
+        }
+      },
       (err: unknown) => setFailed((f) => ({ ...f, [target]: err })),
     );
-  }, [lang, versions, result.summary]);
+  }, [lang, versions, result.summary, result.historyId]);
 
   function retry() {
     started.current.delete(lang);
@@ -156,6 +166,12 @@ export default function SummaryCard({ result, fill = false, qa }: SummaryCardPro
       <footer
         className={`shrink-0 flex-wrap gap-2 border-t border-zinc-200 px-6 py-3 dark:border-white/10 ${collapsed ? 'hidden lg:flex' : 'flex'}`}
       >
+        {result.historyId && (
+          <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+            <Check className="size-3" />
+            {t('summary.saved')}
+          </span>
+        )}
         {pills.map((pill) => (
           <span
             key={pill}

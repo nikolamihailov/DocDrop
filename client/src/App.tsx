@@ -5,9 +5,12 @@ import SummaryCard, { SummarySkeleton } from './components/SummaryCard';
 import ProgressCard, { shortModel } from './components/ProgressCard';
 import ChatPanel from './components/ChatPanel';
 import LinkInput from './components/LinkInput';
-import NavMenu from './components/NavMenu';
+import NavMenu, { type View } from './components/NavMenu';
+import AuthView from './components/AuthView';
+import HistoryView from './components/HistoryView';
+import { authClient } from './auth';
 import SourceChoice, { SOURCE_OPTIONS } from './components/SourceChoice';
-import { getHealth, rebuildIndex, summarize, toError, type SummarySource } from './api';
+import { getHealth, getHistoryItem, rebuildIndex, saveIndex, summarize, toError, type SummarySource } from './api';
 import { parseYouTubeId } from './youtube';
 import { CodedError, errorText, useLang } from './i18n';
 import { canChat, loadIndex, type LoadedIndex } from './rag';
@@ -49,10 +52,19 @@ export default function App() {
         : null;
   const [backend, setBackend] = useState<Backend>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // Which screen: summarizing (home), history, or the login/register form. No router
+  // library: a single state variable is enough for four screens.
+  const [view, setView] = useState<View>('home');
+  // Accounts exist only when the server has a database (GET /api/health says so).
+  const [accountsEnabled, setAccountsEnabled] = useState(false);
+  // Who's logged in, from Better Auth (null = guest). Updates itself after log in/out.
+  const { data: session } = authClient.useSession();
+  const user = accountsEnabled ? (session?.user ?? null) : null;
 
   /** Pick a way in (start screen, "Change", or the menu): starts fresh. */
   function chooseMode(next: SourceKind | null) {
     if (state.status === 'loading') return;
+    setView('home');
     setMode(next);
     setFile(null);
     setLink('');
@@ -61,7 +73,10 @@ export default function App() {
 
   useEffect(() => {
     getHealth()
-      .then((h) => setBackend([h.model, h.largeModel].filter((m): m is string => !!m).map(shortModel)))
+      .then((h) => {
+        setBackend([h.model, h.largeModel].filter((m): m is string => !!m).map(shortModel));
+        setAccountsEnabled(h.accounts);
+      })
       .catch(() => setBackend(false));
   }, []);
 
@@ -89,20 +104,43 @@ export default function App() {
     if (!source) return;
     setState({ status: 'loading', progress: null });
     try {
-      const result = await summarize(source, lang, (progress) => setState({ status: 'loading', progress }));
-      const index = loadIndex(result.passages, result.index);
-      const error = result.indexError ? toError(result.indexError) : null;
-      setState({ status: 'success', result, index, qa: { error, retrying: false } });
-      exposeIndex(index);
+      showResult(await summarize(source, lang, (progress) => setState({ status: 'loading', progress })));
     } catch (err) {
       setState({ status: 'error', error: err });
     }
   }
 
+  /** Show a summary: a fresh one, or one reopened from history (same shape). */
+  function showResult(result: SummarizeResponse) {
+    const index = loadIndex(result.passages, result.index);
+    const error = result.indexError ? toError(result.indexError) : null;
+    setState({ status: 'success', result, index, qa: { error, retrying: false } });
+    exposeIndex(index);
+  }
+
+  /** Reopen a summary from history: it shows like a fresh one, chat included. */
+  async function openHistoryItem(id: string) {
+    setView('home');
+    setMode(null);
+    setState({ status: 'loading', progress: null });
+    try {
+      const result = await getHistoryItem(id);
+      setMode(result.source);
+      showResult(result);
+    } catch (err) {
+      setState({ status: 'error', error: err });
+    }
+  }
+
+  async function logout() {
+    await authClient.signOut();
+    if (view === 'history') setView('home');
+  }
+
   /** "Try again" on a failed Q&A index: make only the vectors again, from the passages we have. */
   async function retryIndex() {
     if (state.status !== 'success') return;
-    const { passages } = state.result;
+    const { passages, historyId } = state.result;
     const update = (change: (s: Extract<RequestState, { status: 'success' }>) => RequestState) =>
       // Only if the same summary is still on screen (the user may have started another one).
       setState((s) => (s.status === 'success' && s.result.passages === passages ? change(s) : s));
@@ -113,6 +151,8 @@ export default function App() {
       const index = loadIndex(passages, vectors);
       update((s) => ({ ...s, index, qa: { error: null, retrying: false } }));
       exposeIndex(index);
+      // Saved summary: remember the vectors too, so reopening it doesn't need this again.
+      if (historyId) saveIndex(historyId, vectors).catch((err) => console.warn('[history] could not save the index:', err));
     } catch (err) {
       update((s) => ({ ...s, qa: { error: err, retrying: false } }));
     }
@@ -120,7 +160,7 @@ export default function App() {
 
   const loading = state.status === 'loading';
   // The chat is shown when the document can be asked about: short enough, or searchable.
-  const chatIndex = state.status === 'success' && canChat(state.index) ? state.index : null;
+  const chatIndex = view === 'home' && state.status === 'success' && canChat(state.index) ? state.index : null;
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100">
@@ -160,93 +200,118 @@ export default function App() {
           <LanguageToggle />
         </nav>
 
-        <NavMenu open={menuOpen} onClose={closeMenu} current={mode} onChoose={chooseMode} disabled={loading} />
+        <NavMenu
+          open={menuOpen}
+          onClose={closeMenu}
+          view={view}
+          current={mode}
+          onChoose={chooseMode}
+          onNavigate={setView}
+          accountsEnabled={accountsEnabled}
+          user={user}
+          onLogout={() => void logout()}
+          disabled={loading}
+        />
 
-        {/* The big title only while there's nothing to show yet: afterwards it's just scrolling. */}
-        {state.status !== 'success' ? (
-          <header className="mt-16 mb-10 text-center">
-            <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-              {t('header.heroTitle')}{' '}
-              <span className="bg-gradient-to-r from-brand-500 to-orange-500 bg-clip-text text-transparent">
-                {t('header.heroHighlight')}
-              </span>
-            </h1>
-            {/* Which models are behind it (after upload, the summary card shows the one used). */}
-            <div className="mt-5 flex justify-center">
-              <BackendBadge backend={backend} />
-            </div>
-            <p className="mx-auto mt-5 max-w-md text-zinc-600 dark:text-zinc-400">{t('header.heroText')}</p>
-          </header>
+        {view === 'login' || view === 'register' || (view === 'history' && !user) ? (
+          <AuthView
+            mode={view === 'register' ? 'register' : 'login'}
+            onModeChange={setView}
+            // After logging in from the History item, show the history; otherwise go home.
+            onDone={() => setView(view === 'history' ? 'history' : 'home')}
+            onBack={() => setView('home')}
+          />
+        ) : view === 'history' ? (
+          <HistoryView onOpen={(id) => void openHistoryItem(id)} onBack={() => setView('home')} />
         ) : (
-          <div className="mt-8" />
-        )}
+          <>
+            {/* The big title only while there's nothing to show yet: afterwards it's just scrolling. */}
+            {state.status !== 'success' ? (
+              <header className="mt-16 mb-10 text-center">
+                <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
+                  {t('header.heroTitle')}{' '}
+                  <span className="bg-gradient-to-r from-brand-500 to-orange-500 bg-clip-text text-transparent">
+                    {t('header.heroHighlight')}
+                  </span>
+                </h1>
+                {/* Which models are behind it (after upload, the summary card shows the one used). */}
+                <div className="mt-5 flex justify-center">
+                  <BackendBadge backend={backend} />
+                </div>
+                <p className="mx-auto mt-5 max-w-md text-zinc-600 dark:text-zinc-400">{t('header.heroText')}</p>
+              </header>
+            ) : (
+              <div className="mt-8" />
+            )}
 
-        {/* Two-column mode on big screens: both columns get the same fixed height (the screen
-            minus the top bar, capped at 56rem so they don't tower over big monitors).
-            The summary and the chat each scroll inside their own card. */}
-        <div className={chatIndex ? 'grid gap-6 lg:h-[min(calc(100vh-10rem),56rem)] lg:min-h-120 lg:grid-cols-2' : ''}>
-          {/* Left (or only) column: upload + summary */}
-          <div className={`min-w-0 space-y-4 ${chatIndex ? 'lg:flex lg:min-h-0 lg:flex-col' : ''}`}>
-            <div className="shrink-0 space-y-4">
-              {mode === null ? (
-                <SourceChoice onChoose={chooseMode} />
-              ) : (
-                <>
-                  <ModeHeader mode={mode} onChange={() => chooseMode(null)} disabled={loading} />
-                  {mode === 'file' ? (
-                    <Dropzone file={file} onFileChange={handleFileChange} disabled={loading} />
+            {/* Two-column mode on big screens: both columns get the same fixed height (the screen
+                minus the top bar, capped at 56rem so they don't tower over big monitors).
+                The summary and the chat each scroll inside their own card. */}
+            <div className={chatIndex ? 'grid gap-6 lg:h-[min(calc(100vh-10rem),56rem)] lg:min-h-120 lg:grid-cols-2' : ''}>
+              {/* Left (or only) column: upload + summary */}
+              <div className={`min-w-0 space-y-4 ${chatIndex ? 'lg:flex lg:min-h-0 lg:flex-col' : ''}`}>
+                <div className="shrink-0 space-y-4">
+                  {mode === null ? (
+                    <SourceChoice onChoose={chooseMode} />
                   ) : (
-                    <LinkInput value={link} onChange={handleLinkChange} onSubmit={handleSummarize} disabled={loading} />
+                    <>
+                      <ModeHeader mode={mode} onChange={() => chooseMode(null)} disabled={loading} />
+                      {mode === 'file' ? (
+                        <Dropzone file={file} onFileChange={handleFileChange} disabled={loading} />
+                      ) : (
+                        <LinkInput value={link} onChange={handleLinkChange} onSubmit={handleSummarize} disabled={loading} />
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={handleSummarize}
+                        disabled={!source || loading}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 py-3 font-medium text-white shadow-lg shadow-brand-600/25 transition hover:bg-brand-500 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+                      >
+                        {/* No spinner here: while loading, the progress card below shows what's happening. */}
+                        <Sparkles className="size-5" />
+                        {loading ? t('upload.summarizing') : t('upload.summarize')}
+                      </button>
+                    </>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={handleSummarize}
-                    disabled={!source || loading}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 py-3 font-medium text-white shadow-lg shadow-brand-600/25 transition hover:bg-brand-500 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
-                  >
-                    {/* No spinner here: while loading, the progress card below shows what's happening. */}
-                    <Sparkles className="size-5" />
-                    {loading ? t('upload.summarizing') : t('upload.summarize')}
-                  </button>
-                </>
-              )}
+                  {state.status === 'error' && (
+                    <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                      <CircleAlert className="mt-0.5 size-5 shrink-0" />
+                      <p>{errorText(t, state.error)}</p>
+                    </div>
+                  )}
+                </div>
 
-              {state.status === 'error' && (
-                <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
-                  <CircleAlert className="mt-0.5 size-5 shrink-0" />
-                  <p>{errorText(t, state.error)}</p>
+                {state.status === 'loading' && (
+                  <div className="space-y-4 pt-6">
+                    <ProgressCard progress={state.progress} />
+                    <SummarySkeleton />
+                  </div>
+                )}
+                {state.status === 'success' && (
+                  // In two-column mode this fills the rest of the column; the card scrolls inside.
+                  <div className={`pt-2 ${chatIndex ? 'lg:min-h-0 lg:flex-1' : ''}`}>
+                    <SummaryCard
+                      result={state.result}
+                      fill={!!chatIndex}
+                      qa={{ ...state.qa, available: !!chatIndex, passages: state.index.chunks.length, onRetry: retryIndex }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Right column: the chat, exactly as tall as the left column */}
+              {chatIndex && (
+                <div className="min-w-0 lg:h-full lg:min-h-0">
+                  {state.status === 'success' && (
+                    <ChatPanel key={state.result.historyId ?? state.result.fileName} index={chatIndex} source={state.result.source} />
+                  )}
                 </div>
               )}
             </div>
-
-            {state.status === 'loading' && (
-              <div className="space-y-4 pt-6">
-                <ProgressCard progress={state.progress} />
-                <SummarySkeleton />
-              </div>
-            )}
-            {state.status === 'success' && (
-              // In two-column mode this fills the rest of the column; the card scrolls inside.
-              <div className={`pt-2 ${chatIndex ? 'lg:min-h-0 lg:flex-1' : ''}`}>
-                <SummaryCard
-                  result={state.result}
-                  fill={!!chatIndex}
-                  qa={{ ...state.qa, available: !!chatIndex, passages: state.index.chunks.length, onRetry: retryIndex }}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Right column: the chat, exactly as tall as the left column */}
-          {chatIndex && (
-            <div className="min-w-0 lg:h-full lg:min-h-0">
-              {state.status === 'success' && (
-                <ChatPanel key={state.result.fileName} index={chatIndex} source={state.result.source} />
-              )}
-            </div>
-          )}
-        </div>
+          </>
+        )}
       </div>
     </div>
   );

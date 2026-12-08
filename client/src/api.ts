@@ -7,8 +7,13 @@ import type {
   EmbedQueryRequest,
   EmbedQueryResponse,
   ErrorResponse,
+  DocumentIndex,
   HealthResponse,
+  HistoryListItem,
+  HistoryListResponse,
   IndexRequest,
+  SaveIndexRequest,
+  SaveTranslationRequest,
   IndexResponse,
   Lang,
   ProgressStage,
@@ -160,6 +165,50 @@ export async function askQuestion(
   });
   if (!model) throw new CodedError('connectionClosed');
   return model;
+}
+
+// --- History (logged-in users; the login cookie goes along automatically) ------------
+
+export async function listHistory(): Promise<HistoryListItem[]> {
+  return (await readJson<HistoryListResponse>(await fetch('/api/history'))).items;
+}
+
+/** A saved summary, in the same shape as a fresh one. */
+export async function getHistoryItem(id: string): Promise<SummarizeResponse> {
+  return readJson<SummarizeResponse>(await fetch(`/api/history/${encodeURIComponent(id)}`));
+}
+
+export async function deleteHistoryItem(id: string): Promise<void> {
+  await readOk(await fetch(`/api/history/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+}
+
+/** Remember a translation, so reopening the summary in that language costs nothing. */
+export async function saveTranslation(id: string, lang: Lang, text: string): Promise<void> {
+  const body: SaveTranslationRequest = { text };
+  await readOk(
+    await fetch(`/api/history/${encodeURIComponent(id)}/translations/${lang}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+/** Remember vectors made later ("Try again" on the Q&A index). */
+export async function saveIndex(id: string, index: DocumentIndex): Promise<void> {
+  const body: SaveIndexRequest = { index };
+  await readOk(
+    await fetch(`/api/history/${encodeURIComponent(id)}/index`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+/** For answers without a body (204): only errors need reading. */
+async function readOk(res: Response): Promise<void> {
+  if (!res.ok) await readJson<unknown>(res);
 }
 
 /** Make the passage vectors again, when they failed along with the summary. */

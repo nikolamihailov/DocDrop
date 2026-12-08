@@ -9,7 +9,51 @@
     "close": "Close menu",
     "summarize": "Summarize",
     "fileHint": "PDF, Word, text",
-    "videoHint": "Paste a link"
+    "videoHint": "Paste a link",
+    "history": "History",
+    "historyHint": "Your saved summaries",
+    "account": "Account",
+    "login": "Log in",
+    "register": "Create account",
+    "logout": "Log out",
+    "signedInAs": "Signed in as"
+  },
+  "auth": {
+    "loginTitle": "Welcome back",
+    "loginText": "Log in to see your saved summaries.",
+    "registerTitle": "Create an account",
+    "registerText": "Your summaries are saved, so you can reopen them and keep chatting.",
+    "name": "Name",
+    "email": "Email",
+    "password": "Password",
+    "passwordHint": "At least 8 characters",
+    "loginButton": "Log in",
+    "registerButton": "Create account",
+    "working": "One moment…",
+    "noAccount": "Don't have an account?",
+    "haveAccount": "Already have an account?",
+    "switchToRegister": "Create one",
+    "switchToLogin": "Log in",
+    "back": "Back",
+    "errors": {
+      "INVALID_EMAIL_OR_PASSWORD": "Wrong email or password.",
+      "USER_ALREADY_EXISTS": "An account with this email already exists. Log in instead?",
+      "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL": "An account with this email already exists. Log in instead?",
+      "PASSWORD_TOO_SHORT": "The password is too short (at least 8 characters).",
+      "PASSWORD_TOO_LONG": "The password is too long.",
+      "INVALID_EMAIL": "This email address is not valid.",
+      "VALIDATION_ERROR": "Please check the email address and try again.",
+      "TOO_MANY_REQUESTS": "Too many attempts. Please wait a minute and try again."
+    }
+  },
+  "history": {
+    "title": "History",
+    "text": "Your summaries, newest first. Open one to read it and keep chatting.",
+    "empty": "Nothing here yet. Summaries you make while logged in are saved here.",
+    "loginRequired": "Log in to see your history.",
+    "delete": "Delete",
+    "confirmDelete": "Delete?",
+    "loading": "Loading…"
   },
   "header": {
     "connecting": "Connecting…",
@@ -66,7 +110,8 @@
     "retrying": "Trying again…",
     "translatingTo": "Translating the summary into {language}…",
     "translateFailed": "Could not translate the summary: {error}",
-    "retry": "Try again"
+    "retry": "Try again",
+    "saved": "Saved to history"
   },
   "chat": {
     "title": "Chat about this document",
@@ -117,6 +162,8 @@
     "backendDown": "Server returned no data. Is the backend running? (cd server && npm run dev)",
     "serverError": "Server error (HTTP {status}). Please try again.",
     "connectionClosed": "The connection closed before the answer was ready. Please try again.",
-    "readFailed": "Could not read the file."
+    "readFailed": "Could not read the file.",
+    "unauthorized": "Please log in first.",
+    "notFound": "This summary was not found. It may have been deleted."
   }
 }
