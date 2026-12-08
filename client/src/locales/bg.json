@@ -12,11 +12,9 @@
     "videoHint": "Поставете линк",
     "history": "История",
     "historyHint": "Запазените ви обобщения",
-    "account": "Профил",
     "login": "Вход",
     "register": "Регистрация",
-    "logout": "Изход",
-    "signedInAs": "Влезли сте като"
+    "logout": "Изход"
   },
   "auth": {
     "loginTitle": "Добре дошли отново",

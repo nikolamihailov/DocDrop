@@ -12,11 +12,9 @@
     "videoHint": "Paste a link",
     "history": "History",
     "historyHint": "Your saved summaries",
-    "account": "Account",
     "login": "Log in",
     "register": "Create account",
-    "logout": "Log out",
-    "signedInAs": "Signed in as"
+    "logout": "Log out"
   },
   "auth": {
     "loginTitle": "Welcome back",

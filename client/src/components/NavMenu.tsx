@@ -107,31 +107,49 @@ export default function NavMenu(props: NavMenuProps) {
             </MenuSection>
           )}
 
-          {accountsEnabled && (
-            <MenuSection title={t('menu.account')}>
-              {user ? (
-                <>
-                  <p className="px-3 pb-1 text-xs text-zinc-500 dark:text-zinc-400">
-                    {t('menu.signedInAs')}
-                    <span className="block truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">{user.email}</span>
-                  </p>
-                  <MenuItem icon={LogOut} label={t('menu.logout')} disabled={disabled} onClick={run(onLogout)} />
-                </>
-              ) : (
-                <>
-                  <MenuItem icon={LogIn} label={t('menu.login')} active={view === 'login'} disabled={disabled} onClick={run(() => onNavigate('login'))} />
-                  <MenuItem
-                    icon={UserPlus}
-                    label={t('menu.register')}
-                    active={view === 'register'}
-                    disabled={disabled}
-                    onClick={run(() => onNavigate('register'))}
-                  />
-                </>
-              )}
-            </MenuSection>
-          )}
         </nav>
+
+        {/* Account: pinned to the bottom of the panel (outside the scrolling list above). */}
+        {accountsEnabled && (
+          <footer className="border-t border-zinc-200 p-3 dark:border-white/10">
+            {user ? (
+              <div className="flex items-center gap-3 px-2 py-1.5">
+                {/* A simple avatar: the first letter of the name (or email). */}
+                <span
+                  aria-hidden
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-linear-to-br from-brand-500 to-orange-600 text-sm font-semibold text-white uppercase"
+                >
+                  {(user.name || user.email).trim().charAt(0)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{user.name || user.email}</span>
+                  <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">{user.email}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={run(onLogout)}
+                  disabled={disabled}
+                  title={t('menu.logout')}
+                  aria-label={t('menu.logout')}
+                  className="grid size-9 shrink-0 place-items-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
+                >
+                  <LogOut className="size-5" />
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <MenuItem icon={LogIn} label={t('menu.login')} active={view === 'login'} disabled={disabled} onClick={run(() => onNavigate('login'))} />
+                <MenuItem
+                  icon={UserPlus}
+                  label={t('menu.register')}
+                  active={view === 'register'}
+                  disabled={disabled}
+                  onClick={run(() => onNavigate('register'))}
+                />
+              </div>
+            )}
+          </footer>
+        )}
       </aside>
     </div>
   );
