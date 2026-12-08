@@ -1,9 +1,9 @@
 import { useState, type DragEvent } from 'react';
 import { CloudUpload, FileText, X } from 'lucide-react';
-import { useLang } from '../i18n';
+import { useLang } from '../../i18n';
 
 export const ACCEPTED_EXTENSIONS = ['.pdf', '.docx', '.txt', '.md'];
-// Must match MAX_FILE_BYTES in server/src/index.ts (base64 + Vercel's 4.5 MB body cap).
+// Must match MAX_FILE_BYTES in server/src/lib/limits.ts (base64 + Vercel's 4.5 MB body cap).
 export const MAX_FILE_BYTES = 3 * 1024 * 1024;
 
 interface DropzoneProps {

@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, ChevronDown, CircleAlert, Copy, LoaderCircle, RotateCcw, Search } from 'lucide-react';
-import { saveTranslation, translateSummary } from '../api';
-import { CodedError, errorText, useLang } from '../i18n';
-import type { Lang, SummarizeResponse } from '../types';
+import { saveTranslation } from '../history/api';
+import { translateSummary } from './api';
+import { CodedError, errorText, useLang } from '../../i18n';
+import type { Lang, SummarizeResponse } from '../../types/api';
 
 interface SummaryCardProps {
   result: SummarizeResponse;
@@ -46,7 +47,7 @@ export default function SummaryCard({ result, fill = false, qa }: SummaryCardPro
   const translating = !versions[lang] && !(lang in failed);
 
   // Switching the UI language translates the summary automatically (one quick call,
-  // server/src/translate.ts). `started` remembers which languages were already requested:
+  // server/src/services/translate.ts). `started` remembers which languages were already requested:
   // effects can run twice (React's StrictMode does that on purpose in development), and
   // each language should cost only one call.
   const started = useRef(new Set<Lang>());
@@ -82,7 +83,7 @@ export default function SummaryCard({ result, fill = false, qa }: SummaryCardPro
     t('progress.seconds', { seconds: stats.ms / 1000 }),
     t('summary.tokens', { count: stats.approxTokens }),
     t('summary.chunks', { count: stats.chunks }),
-    // Actual summary length vs. the budget it was given (see server/src/summarize.ts).
+    // Actual summary length vs. the budget it was given (see server/src/services/summarize.ts).
     t('summary.words', { actual: summary.split(/\s+/).filter(Boolean).length, target: stats.targetWords }),
   ];
 
@@ -180,7 +181,7 @@ export default function SummaryCard({ result, fill = false, qa }: SummaryCardPro
             {pill}
           </span>
         ))}
-        {/* Q&A status: can the chat work? (short document, or vectors made: see client/src/rag.ts) */}
+        {/* Q&A status: can the chat work? (short document, or vectors made: see features/chat/rag.ts) */}
         {qa.available ? (
           <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
             <Search className="size-3" />

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, CircleAlert, LoaderCircle } from 'lucide-react';
-import { authClient, authErrorKey } from '../auth';
-import { useLang } from '../i18n';
+import { authClient, authErrorKey } from './authClient';
+import { useLang } from '../../i18n';
 
 export type AuthMode = 'login' | 'register';
 

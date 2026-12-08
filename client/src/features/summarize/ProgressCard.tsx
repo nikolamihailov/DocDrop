@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Hourglass, LoaderCircle } from 'lucide-react';
-import { useLang, type TranslateFn } from '../i18n';
-import type { ProgressStage } from '../types';
+import { useLang, type TranslateFn } from '../../i18n';
+import type { ProgressStage } from '../../types/api';
 
 interface ProgressCardProps {
   /** Latest update from the server; null until the first one arrives (still uploading). */

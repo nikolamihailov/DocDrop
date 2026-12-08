@@ -13,7 +13,7 @@ You need Node 22+ and at least one free LLM provider:
 | **Google Gemini** (optional, long documents) | Free tier | Get a key at https://aistudio.google.com/apikey |
 | **Ollama** | Free, runs on your PC | Install https://ollama.com, then `ollama pull llama3.2` |
 
-**Two models, on purpose.** Groq is very fast, but its free tier allows only ~8k tokens per minute, so a long document (split into many chunks) spends most of its time waiting out rate limits. Gemini has a huge context window, so it reads a long document in **one** call. The server picks automatically ([summarize.ts](server/src/summarize.ts)):
+**Two models, on purpose.** Groq is very fast, but its free tier allows only ~8k tokens per minute, so a long document (split into many chunks) spends most of its time waiting out rate limits. Gemini has a huge context window, so it reads a long document in **one** call. The server picks automatically ([summarize.ts](server/src/services/summarize.ts)):
 
 - fits in one Groq request (`CHUNK_SIZE`): **Groq**
 - longer, and `LARGE_LLM_*` is set: **Gemini**, one call
@@ -53,16 +53,40 @@ pick file ──JSON { fileName, base64 } POST /api/summarize──▶ decode to
 
 | File | What to learn there |
 |---|---|
-| [server/src/llm.ts](server/src/llm.ts) | The **entire** LLM integration: one `fetch` call. Messages, roles, model, temperature, token usage. |
-| [server/src/extract.ts](server/src/extract.ts) | LLMs read text, not files. Every format needs a parser (`unpdf`, `mammoth`). |
-| [server/src/chunk.ts](server/src/chunk.ts) | Context windows are finite, so long text gets split, with overlap. |
-| [server/src/summarize.ts](server/src/summarize.ts) | Prompting, plus the **map-reduce** pattern for documents bigger than one call. |
-| [server/src/index.ts](server/src/index.ts) | The Express routes that wire the pipeline together. |
-| [server/src/types.ts](server/src/types.ts) | The API's response shapes (copied to `client/src/types.ts`; keep them in sync). |
-| [client/src/api.ts](client/src/api.ts) | Calling the backend: the file is sent as base64 inside JSON (see the comment there for why). |
-| [client/src/App.tsx](client/src/App.tsx) | Page layout and request state (a TypeScript discriminated union). |
-| [client/src/components/](client/src/components/) | `Dropzone` (file picking) and `SummaryCard` (renders the Markdown summary). |
+| [server/src/ai/llm.ts](server/src/ai/llm.ts) | The **entire** LLM integration: one `fetch` call. Messages, roles, model, temperature, token usage. |
+| [server/src/documents/extract.ts](server/src/documents/extract.ts) | LLMs read text, not files. Every format needs a parser (`unpdf`, `mammoth`). |
+| [server/src/documents/chunk.ts](server/src/documents/chunk.ts) | Context windows are finite, so long text gets split, with overlap. |
+| [server/src/services/summarize.ts](server/src/services/summarize.ts) | Prompting, plus the **map-reduce** pattern for documents bigger than one call. |
+| [server/src/services/pipeline.ts](server/src/services/pipeline.ts) | The whole pipeline: text → summary + passages + vectors, at the same time. |
+| [client/src/features/summarize/api.ts](client/src/features/summarize/api.ts) | Calling the backend: the file is sent as base64 inside JSON (see the comment there for why). |
+| [client/src/features/summarize/useSummarize.ts](client/src/features/summarize/useSummarize.ts) | The request state as a TypeScript discriminated union, in a React hook. |
 | [client/vite.config.ts](client/vite.config.ts) | Dev proxy: `/api` goes to Express, so you need no CORS setup. |
+
+## Project structure
+
+```
+server/src/                            client/src/
+  index.ts    start-up (Vercel entry)    main.tsx
+  app.ts      Express: middleware,       app/        the shell: App (which screen), Header,
+              routers, error handler                 NavMenu, HomeView (layout), health check
+  routes/     HTTP only: read + check    features/   one folder per feature:
+              the request, call a          summarize/  api.ts      server calls (service layer)
+              service, answer              chat/       use….ts     state + logic (hooks)
+  services/   what the app does:           history/    *.tsx       components that only render
+              pipeline, summarize,         auth/
+              answer, translate, rag,    shared/     HTTP plumbing (errors, NDJSON streams), YouTube links
+              history, youtube, auth     i18n/       t(), language switch, locales/*.json
+  ai/         LLM + embeddings calls,    types/      api.ts: the API's shapes
+              model per language
+  documents/  file → text, text → chunks
+  db/         Postgres pool, schema
+  lib/        errors, limits, NDJSON
+  types/      api.ts: the API's shapes
+```
+
+Each layer only calls the one below it: a **route** never talks to an AI provider or the database directly, and a **component** never calls `fetch`.
+
+The API types exist twice, as `server/src/types/api.ts` and `client/src/types/api.ts`. That's because each Vercel service builds only its own folder. `npm run typecheck` (and `build`) in `server/` fails if the two copies differ.
 
 ## Key concepts
 
@@ -97,11 +121,11 @@ text → passages of ~1,500 chars                question → vector          (s
 
 | Step | Where | What to learn there |
 |---|---|---|
-| 1. Index | [server/src/rag.ts](server/src/rag.ts), [embeddings.ts](server/src/embeddings.ts) | Chunk size for search vs. summaries, embeddings, normalizing and packing vectors |
-| 2. Retrieve | [client/src/rag.ts](client/src/rag.ts) | Cosine similarity = dot product of unit vectors, brute-force top-k search |
-| 3. Generate | [server/src/answer.ts](server/src/answer.ts), `chatStream` in [llm.ts](server/src/llm.ts) | Grounding prompt, citations, "not in the document", streaming LLM output (SSE) |
-| 4. Chat history | `rewriteQuestion` / `cleanHistory` in [answer.ts](server/src/answer.ts) | LLMs are stateless (history is resent every time), query rewriting for follow-ups |
-| UI | [client/src/components/ChatPanel.tsx](client/src/components/ChatPanel.tsx) | Chat UI; whole document vs. search (`WHOLE_DOCUMENT_MAX_CHARS`), sources and scores, clickable citations |
+| 1. Index | [server/src/services/rag.ts](server/src/services/rag.ts), [embeddings.ts](server/src/ai/embeddings.ts) | Chunk size for search vs. summaries, embeddings, normalizing and packing vectors |
+| 2. Retrieve | [client/src/features/chat/rag.ts](client/src/features/chat/rag.ts) | Cosine similarity = dot product of unit vectors, brute-force top-k search |
+| 3. Generate | [server/src/services/answer.ts](server/src/services/answer.ts), `chatStream` in [llm.ts](server/src/ai/llm.ts) | Grounding prompt, citations, "not in the document", streaming LLM output (SSE) |
+| 4. Chat history | `rewriteQuestion` / `cleanHistory` in [answer.ts](server/src/services/answer.ts) | LLMs are stateless (history is resent every time), query rewriting for follow-ups |
+| UI | [client/src/features/chat/ChatPanel.tsx](client/src/features/chat/ChatPanel.tsx) | Chat UI; whole document vs. search (`WHOLE_DOCUMENT_MAX_CHARS`), sources and scores, clickable citations |
 
 **Follow-up questions.** "And is it free?" has nothing to search for on its own. So when there's chat history, the server first asks the LLM to rewrite the follow-up into a standalone question ("Is Google Gemini free?") and searches *that*. The chat shows it as "Searched for: …". The answer step also receives the last few turns, so the model knows what "it" refers to.
 
@@ -113,7 +137,7 @@ After summarizing, open the browser console and type `docdropIndex` to explore t
 
 On the start screen (or in the ☰ menu), choose **A YouTube video** and paste a link. Gemini watches the video (picture and sound, so it works without captions too) and writes a timestamped transcript. From there it's the normal pipeline: summary in your language, and the chat searches the transcript, so sources point at `[mm:ss]` moments.
 
-- [server/src/youtube.ts](server/src/youtube.ts): parsing links, the video title (YouTube's public oEmbed), and the Gemini call. That call uses Gemini's **own** API (`generateContent` with `file_data`), because the OpenAI-compatible API can't take a video link. It reuses the same key and retry loop (`withRetry` in llm.ts).
+- [server/src/services/youtube.ts](server/src/services/youtube.ts): parsing links, the video title (YouTube's public oEmbed), and the Gemini call. That call uses Gemini's **own** API (`generateContent` with `file_data`), because the OpenAI-compatible API can't take a video link. It reuses the same key and retry loop (`withRetry` in llm.ts).
 - It needs `LARGE_LLM_*` to be Gemini (optionally `VIDEO_MODEL`), and only works for public videos.
 - A video costs tokens per second, so long videos can hit free-tier limits. `MEDIA_RESOLUTION_LOW` makes it about 3× cheaper.
 
@@ -123,9 +147,9 @@ Log in or register from the ☰ menu. Everything still works without an account;
 
 | What | Where | What to learn there |
 |---|---|---|
-| Database | [server/src/db.ts](server/src/db.ts) | Neon Postgres, connection pools, `$1` placeholders (no SQL injection) |
-| Login | [server/src/auth.ts](server/src/auth.ts), [client/src/auth.ts](client/src/auth.ts) | [Better Auth](https://better-auth.com): scrypt password hashes, sessions, `httpOnly` cookies, origin checks, rate limits stored in the database |
-| History | [server/src/history.ts](server/src/history.ts) | One row per summary: summaries per language (`jsonb`), passages, vectors as raw bytes (`bytea`). Every query filters on `user_id`, so nobody can read someone else's rows |
+| Database | [server/src/db/pool.ts](server/src/db/pool.ts) | Neon Postgres, connection pools, `$1` placeholders (no SQL injection) |
+| Login | [server/src/services/auth.ts](server/src/services/auth.ts), [client/src/features/auth/authClient.ts](client/src/features/auth/authClient.ts) | [Better Auth](https://better-auth.com): scrypt password hashes, sessions, `httpOnly` cookies, origin checks, rate limits stored in the database |
+| History | [server/src/services/history.ts](server/src/services/history.ts) | One row per summary: summaries per language (`jsonb`), passages, vectors as raw bytes (`bytea`). Every query filters on `user_id`, so nobody can read someone else's rows |
 | Tables | [server/src/scripts/migrate.ts](server/src/scripts/migrate.ts) | `npm run db:migrate`: Better Auth's tables plus ours, safe to run again |
 
 **Set up on Vercel:**
@@ -142,11 +166,11 @@ The **EN | BG** switch in the header changes the whole app. On the first visit, 
 
 | What | How it's translated | Where |
 |---|---|---|
-| UI text | One JSON file per language: nested keys, `{placeholders}`, `_one`/`_other` plurals, `_video` context variants (the i18next format). A ~100-line `t()` reads them, no library | [client/src/locales/](client/src/locales/), [client/src/i18n.tsx](client/src/i18n.tsx) |
-| Errors | The server sends a `code` + `params` next to the English text; the browser shows `errors.<code>` from the locale file | [server/src/errors.ts](server/src/errors.ts) |
-| Summary | Written in the UI language, whatever the document's language (`lang` in the request; headings given per language) | [server/src/summarize.ts](server/src/summarize.ts) |
-| Chat answers | In the question's language; the UI language only when that's unclear | [server/src/answer.ts](server/src/answer.ts) |
-| Switching after upload | The summary is translated automatically with one call (`/api/translate`) instead of summarizing again; each version is kept, so switching back is instant | [server/src/translate.ts](server/src/translate.ts), [SummaryCard.tsx](client/src/components/SummaryCard.tsx) |
+| UI text | One JSON file per language: nested keys, `{placeholders}`, `_one`/`_other` plurals, `_video` context variants (the i18next format). A ~100-line `t()` reads them, no library | [client/src/locales/](client/src/i18n/locales/), [client/src/i18n.tsx](client/src/i18n/index.tsx) |
+| Errors | The server sends a `code` + `params` next to the English text; the browser shows `errors.<code>` from the locale file | [server/src/lib/errors.ts](server/src/lib/errors.ts) |
+| Summary | Written in the UI language, whatever the document's language (`lang` in the request; headings given per language) | [server/src/services/summarize.ts](server/src/services/summarize.ts) |
+| Chat answers | In the question's language; the UI language only when that's unclear | [server/src/services/answer.ts](server/src/services/answer.ts) |
+| Switching after upload | The summary is translated automatically with one call (`/api/translate`) instead of summarizing again; each version is kept, so switching back is instant | [server/src/services/translate.ts](server/src/services/translate.ts), [SummaryCard.tsx](client/src/features/summarize/SummaryCard.tsx) |
 
 **Safety nets.** `en.json` is the source of truth, and the keys of `t()` are typed from it:
 - A typo'd key is a TypeScript error.

@@ -1,8 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { FileText, History, LogIn, LogOut, UserPlus, X, type LucideIcon } from 'lucide-react';
 import { useLang } from '../i18n';
-import type { SourceKind } from '../types';
-import { SOURCE_OPTIONS } from './SourceChoice';
+import type { SourceKind } from '../types/api';
+import { SOURCE_OPTIONS } from '../features/summarize/sources';
 
 /** What the page shows: summarizing (home), the history list, or the login/register form. */
 export type View = 'home' | 'history' | 'login' | 'register';

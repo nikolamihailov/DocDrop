@@ -12,9 +12,9 @@
 // TypeScript error, and so is a key missing from another language's file.
 //
 // To add a language: copy en.json to xx.json, translate it, add 'xx' to Lang/LANGS
-// in both types.ts files, and add it to LOCALES below.
+// in both types/api.ts files, and add it to LOCALES below.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { LANGS, type ErrorCode, type ErrorParams, type Lang } from './types';
+import { LANGS, type ErrorCode, type ErrorParams, type Lang } from '../types/api';
 import en from './locales/en.json';
 import bg from './locales/bg.json';
 

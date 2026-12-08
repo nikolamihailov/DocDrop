@@ -1,4 +1,4 @@
-// Copy of server/src/types.ts: keep the two in sync when you change the API.
+// Copy of server/src/types/api.ts: keep the two in sync when you change the API.
 
 /** What was summarized: an uploaded document, or a YouTube video (via its transcript). */
 export type SourceKind = 'file' | 'video';

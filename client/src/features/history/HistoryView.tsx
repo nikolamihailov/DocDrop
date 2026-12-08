@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, CircleAlert, LoaderCircle, Trash2 } from 'lucide-react';
-import { deleteHistoryItem, listHistory } from '../api';
-import { errorText, useLang } from '../i18n';
-import type { HistoryListItem } from '../types';
-import { SOURCE_OPTIONS } from './SourceChoice';
+import { deleteHistoryItem, listHistory } from './api';
+import { errorText, useLang } from '../../i18n';
+import type { HistoryListItem } from '../../types/api';
+import { sourceOption } from '../summarize/sources';
 
 interface HistoryViewProps {
   onOpen: (id: string) => void;
   onBack: () => void;
 }
 
-/** The list of the user's saved summaries (server: server/src/history.ts). */
+/** The list of the user's saved summaries (server: server/src/services/history.ts). */
 export default function HistoryView({ onOpen, onBack }: HistoryViewProps) {
   const { lang, t } = useLang();
   const [items, setItems] = useState<HistoryListItem[] | null>(null);
@@ -40,7 +40,7 @@ export default function HistoryView({ onOpen, onBack }: HistoryViewProps) {
   const dates = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });
 
   return (
-    <section className="mx-auto mt-10 max-w-2xl">
+    <section className="mt-10">
       <button
         type="button"
         onClick={onBack}
@@ -71,7 +71,7 @@ export default function HistoryView({ onOpen, onBack }: HistoryViewProps) {
       {!!items?.length && (
         <ul className="mt-6 divide-y divide-zinc-200 overflow-hidden rounded-2xl border border-zinc-200 bg-white/70 backdrop-blur dark:divide-white/10 dark:border-white/10 dark:bg-white/3">
           {items.map((item) => {
-            const Icon = SOURCE_OPTIONS.find((o) => o.kind === item.source)!.icon;
+            const Icon = sourceOption(item.source).icon;
             return (
               <li key={item.id} className="flex items-center gap-3 pr-3">
                 <button

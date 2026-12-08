@@ -1,11 +1,11 @@
-// Accounts in the browser: Better Auth's client (server side: server/src/auth.ts).
+// Accounts in the browser: Better Auth's client (server side: server/src/services/auth.ts).
 //
 // It talks to /api/auth on our own site (sign-up/email, sign-in/email, sign-out…). The
 // login itself lives in an httpOnly cookie the browser sends automatically: this page
 // never sees or stores a password or token. `useSession()` tells components who's
 // logged in, and updates them when that changes.
 import { createAuthClient } from 'better-auth/react';
-import type { MessageKey } from './i18n';
+import type { MessageKey } from '../../i18n';
 
 export const authClient = createAuthClient();
 

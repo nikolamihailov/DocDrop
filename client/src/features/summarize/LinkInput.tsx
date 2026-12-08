@@ -1,5 +1,5 @@
 import { Link2, X } from 'lucide-react';
-import { useLang } from '../i18n';
+import { useLang } from '../../i18n';
 
 interface LinkInputProps {
   value: string;

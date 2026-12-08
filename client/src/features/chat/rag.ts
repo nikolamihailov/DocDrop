@@ -1,7 +1,7 @@
 // The browser side of RAG. The server sends the document's passages (and, if it could
 // make them, one vector per passage) along with the summary; the page keeps them in
 // memory, and searches them to find the passages that answer a question.
-import type { DocumentIndex } from './types';
+import type { DocumentIndex } from '../../types/api';
 
 /**
  * A short document is sent WHOLE with every question: nothing can be missed, and no
@@ -40,6 +40,16 @@ export function loadIndex(passages: string[], index: DocumentIndex | null): Load
   return { chunks: passages, embeddings: { model: index.model, dimensions: index.dimensions, data } };
 }
 
+/**
+ * For learning: the index is also explorable in the browser console.
+ * Try: docdropIndex.chunks[0], or docdropIndex.embeddings.data.slice(0, docdropIndex.embeddings.dimensions)
+ */
+export function exposeIndex(index: LoadedIndex) {
+  (window as unknown as { docdropIndex: LoadedIndex }).docdropIndex = index;
+  const vectors = index.embeddings ? `× ${index.embeddings.dimensions} numbers (${index.embeddings.model})` : '(no vectors)';
+  console.info(`[rag] ${index.chunks.length} passages ${vectors}. Inspect it as window.docdropIndex`);
+}
+
 /** Whether the whole document fits in one question (see WHOLE_DOCUMENT_MAX_CHARS). */
 export function fitsWhole(index: LoadedIndex): boolean {
   return index.chunks.reduce((sum, c) => sum + c.length, 0) <= WHOLE_DOCUMENT_MAX_CHARS;
@@ -68,7 +78,7 @@ export interface SearchHit {
  * and return the `topK` most similar passages.
  *
  * "Similar" = cosine similarity: how closely two vectors point in the same direction.
- * All vectors are normalized to length 1 (server/src/rag.ts), and for unit vectors the
+ * All vectors are normalized to length 1 (server/src/services/rag.ts), and for unit vectors the
  * cosine is simply the DOT PRODUCT: multiply the numbers pairwise and add them up.
  *
  * This is a "brute-force" search: it checks all passages. For a few hundred passages

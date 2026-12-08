@@ -1,4 +1,4 @@
-// Copy of parseYouTubeId in server/src/youtube.ts (the server checks again):
+// Copy of parseYouTubeId in server/src/services/youtube.ts (the server checks again):
 // lets the page tell right away whether a pasted link is a YouTube video.
 
 /**

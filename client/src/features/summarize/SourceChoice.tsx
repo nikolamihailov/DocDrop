@@ -1,15 +1,6 @@
-import { FileText, SquarePlay, type LucideIcon } from 'lucide-react';
-import { useLang, type MessageKey } from '../i18n';
-import type { SourceKind } from '../types';
-
-/**
- * The ways to get a summary. Shared by the start screen (below) and the menu, so a new
- * source (e.g. a web page) is added in one place.
- */
-export const SOURCE_OPTIONS: { kind: SourceKind; icon: LucideIcon; title: MessageKey; text: MessageKey; hint: MessageKey }[] = [
-  { kind: 'file', icon: FileText, title: 'choose.fileTitle', text: 'choose.fileText', hint: 'menu.fileHint' },
-  { kind: 'video', icon: SquarePlay, title: 'choose.videoTitle', text: 'choose.videoText', hint: 'menu.videoHint' },
-];
+import { useLang } from '../../i18n';
+import type { SourceKind } from '../../types/api';
+import { SOURCE_OPTIONS } from './sources';
 
 /** The start screen: two equal cards, "a document" or "a YouTube video". */
 export default function SourceChoice({ onChoose }: { onChoose: (kind: SourceKind) => void }) {
