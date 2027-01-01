@@ -4,6 +4,7 @@ import path from 'node:path';
 import mammoth from 'mammoth';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { UserError } from '../lib/errors.js';
+import { repairCyrillic } from './encoding.js';
 
 export const SUPPORTED_EXTENSIONS = ['.pdf', '.docx', '.txt', '.md'];
 
@@ -26,6 +27,7 @@ export async function extractTextFromFile(file: UploadedFile): Promise<string> {
     if (ext === '.pdf') {
       const pdf = await getDocumentProxy(new Uint8Array(file.buffer));
       ({ text } = await extractText(pdf, { mergePages: true }));
+      text = repairCyrillic(text);
     } else if (ext === '.docx') {
       ({ value: text } = await mammoth.extractRawText({ buffer: file.buffer }));
     } else {
