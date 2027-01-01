@@ -118,7 +118,7 @@ export default function Message({ turn, total, source }: { turn: Turn; total: nu
                       key={hit.chunk}
                       n={n}
                       hit={hit}
-                      showScore={turn.searchQuery !== null}
+                      total={total}
                       open={openSource === n}
                       onToggle={() => setOpenSource((o) => (o === n ? null : n))}
                     />
@@ -136,28 +136,43 @@ export default function Message({ turn, total, source }: { turn: Turn; total: nu
 function SourceRow({
   n,
   hit,
-  showScore,
+  total,
   open,
   onToggle,
 }: {
   n: number;
   hit: SearchHit;
-  showScore: boolean;
+  total: number;
   open: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useLang();
+  const text = joinWrappedLines(hit.text);
   return (
     <div className="rounded-lg bg-white/60 dark:bg-black/20">
-      <button type="button" onClick={onToggle} className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-2 px-2.5 py-2 text-left text-xs">
         <span className="shrink-0 rounded bg-brand-500/15 px-1.5 font-semibold text-brand-700 dark:text-brand-300">{n}</span>
-        <span className="min-w-0 flex-1 truncate text-zinc-600 dark:text-zinc-300">{hit.text.slice(0, 140)}</span>
-        {showScore && <span className="shrink-0 text-zinc-400 tabular-nums">{hit.score.toFixed(2)}</span>}
+        <span className="min-w-0 flex-1">
+          <span className="font-medium text-zinc-500 dark:text-zinc-400">{t('chat.passage', { n: hit.chunk + 1, total })}</span>
+          {!open && <span className="mt-0.5 block leading-relaxed break-words text-zinc-600 dark:text-zinc-300">{preview(text)}</span>}
+        </span>
+        <ChevronDown className={`mt-0.5 size-3.5 shrink-0 text-zinc-400 transition ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <p className="px-2 pb-2 text-xs leading-relaxed whitespace-pre-line text-zinc-700 dark:text-zinc-300">{hit.text}</p>
+        <p className="px-2.5 pb-2.5 text-xs leading-relaxed break-words whitespace-pre-line text-zinc-700 dark:text-zinc-300">{text}</p>
       )}
     </div>
   );
+}
+
+/** PDFs break lines at the page's edge. A line that starts with a small letter continues the previous one. */
+function joinWrappedLines(text: string): string {
+  return text.replace(/[ \t]*\n[ \t]*(?=\p{Ll})/gu, ' ');
+}
+
+/** The first ~140 characters, cut between words. */
+function preview(text: string): string {
+  return text.length <= 140 ? text : `${text.slice(0, 140).replace(/\s+\S*$/, '')}…`;
 }
 
 /** The AI sometimes groups citations, like "[1, 3]": write them as "[1][3]". */

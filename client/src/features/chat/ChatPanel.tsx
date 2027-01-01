@@ -69,6 +69,8 @@ export default function ChatPanel({ index, source }: ChatPanelProps) {
         const embedded = await embedQuery(q, index.embeddings.model, history); // follow-ups get rewritten first
         searchQuery = embedded.searchQuery;
         sources = search(index, embedded.vector, TOP_K);
+        // For learning: the similarity scores, which the page doesn't show.
+        console.info('[rag] closest passages:', sources.map((s) => `${s.chunk + 1} (${s.score.toFixed(2)})`).join(', '));
       }
       updateTurn(i, () => ({ sources, searchQuery, status: 'answering' }));
 
