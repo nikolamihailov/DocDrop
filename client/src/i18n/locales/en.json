@@ -133,11 +133,11 @@
     "sources_one": "{count} source",
     "sources_other": "{count} sources",
     "allPassagesSent_one": "The document is short, so its only passage was sent.",
-    "allPassagesSent_other": "The document is short, so all {count} passages were sent.",
+    "allPassagesSent_other": "The document is short, so all {count} passages were sent. Only the ones the answer cites are listed.",
     "allPassagesSent_video_one": "The video is short, so its whole transcript was sent.",
-    "allPassagesSent_video_other": "The video is short, so all {count} passages of its transcript were sent.",
-    "searchedFor": "Searched for \"{query}\": the {count} closest of {total} passages (similarity score on the right).",
-    "searchedFor_video": "Searched for \"{query}\": the {count} closest of {total} passages of the transcript (similarity score on the right)."
+    "allPassagesSent_video_other": "The video is short, so all {count} passages of its transcript were sent. Only the ones the answer cites are listed.",
+    "searchedFor": "Searched for \"{query}\": the {count} closest of {total} passages (similarity score on the right). Only the ones the answer cites are listed.",
+    "searchedFor_video": "Searched for \"{query}\": the {count} closest of {total} passages of the transcript (similarity score on the right). Only the ones the answer cites are listed."
   },
   "errors": {
     "fileTooLarge": "File is too large. The maximum size is 3 MB.",

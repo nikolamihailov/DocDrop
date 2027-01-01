@@ -11,7 +11,7 @@ export interface Turn {
   question: string;
   /** What was searched (the question or its standalone rewrite); null when the whole document was sent. */
   searchQuery: string | null;
-  /** Passages the answer is based on; they're the numbered sources [1], [2]… */
+  /** Passages sent to the AI, numbered [1], [2]… in this order. Only the cited ones are shown. */
   sources: SearchHit[];
   /** The answer so far: it grows as tokens stream in. */
   answer: string;
@@ -26,6 +26,10 @@ export default function Message({ turn, total, source }: { turn: Turn; total: nu
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [openSource, setOpenSource] = useState<number | null>(null);
   const sourcesRef = useRef<HTMLDivElement>(null);
+
+  const answer = splitCitations(turn.answer);
+  // Keep each passage's original number: it's the one the answer cites.
+  const cited = turn.sources.map((hit, i) => ({ hit, n: i + 1 })).filter(({ n }) => answer.includes(`[${n}]`));
 
   /** Clicking a citation like [2] opens the sources with that one expanded. */
   function cite(n: number) {
@@ -77,7 +81,7 @@ export default function Message({ turn, total, source }: { turn: Turn; total: nu
           {turn.answer && (
             <div className="prose prose-zinc prose-sm dark:prose-invert prose-p:my-1.5 prose-ul:my-1.5 prose-li:my-0.5 prose-table:my-2 prose-th:px-2 prose-td:px-2 max-w-none">
               <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                {linkCitations(turn.answer, turn.sources.length)}
+                {linkCitations(answer, turn.sources.length)}
               </Markdown>
             </div>
           )}
@@ -89,7 +93,7 @@ export default function Message({ turn, total, source }: { turn: Turn; total: nu
             </p>
           )}
 
-          {turn.sources.length > 0 && turn.status !== 'thinking' && (
+          {cited.length > 0 && (
             <div ref={sourcesRef} className="mt-2">
               <button
                 type="button"
@@ -97,7 +101,7 @@ export default function Message({ turn, total, source }: { turn: Turn; total: nu
                 className="flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
               >
                 <FileText className="size-3.5" />
-                {turn.searchQuery === null ? t('chat.basedOnWholeDocument', { context: source }) : t('chat.sources', { count: turn.sources.length })}
+                {turn.searchQuery === null ? t('chat.basedOnWholeDocument', { context: source }) : t('chat.sources', { count: cited.length })}
                 <ChevronDown className={`size-3.5 transition ${sourcesOpen ? 'rotate-180' : ''}`} />
               </button>
 
@@ -109,14 +113,14 @@ export default function Message({ turn, total, source }: { turn: Turn; total: nu
                       ? t('chat.allPassagesSent', { count: total, context: source })
                       : t('chat.searchedFor', { query: turn.searchQuery, count: turn.sources.length, total, context: source })}
                   </p>
-                  {turn.sources.map((hit, i) => (
+                  {cited.map(({ hit, n }) => (
                     <SourceRow
                       key={hit.chunk}
-                      n={i + 1}
+                      n={n}
                       hit={hit}
                       showScore={turn.searchQuery !== null}
-                      open={openSource === i + 1}
-                      onToggle={() => setOpenSource((o) => (o === i + 1 ? null : i + 1))}
+                      open={openSource === n}
+                      onToggle={() => setOpenSource((o) => (o === n ? null : n))}
                     />
                   ))}
                 </div>
@@ -154,6 +158,11 @@ function SourceRow({
       )}
     </div>
   );
+}
+
+/** The AI sometimes groups citations, like "[1, 3]": write them as "[1][3]". */
+function splitCitations(answer: string): string {
+  return answer.replace(/\[\d+(?:\s*,\s*\d+)+\]/g, (group) => (group.match(/\d+/g) ?? []).map((n) => `[${n}]`).join(''));
 }
 
 /** Turn "[2]" in the answer into a Markdown link to source 2, so it renders as a button. */
